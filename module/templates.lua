@@ -3431,10 +3431,14 @@ test eax, eax
 je click_vanilla
 mov dword [esp+4], TUNNEL_COMMAND
 click_vanilla:
+if CHAIN_ADDRESS = 0
 push ebx
 xor ebx, ebx
 cmp dword [SYNC_STATUS_ADDRESS], ebx
 jmp RETURN_ADDRESS
+else
+jmp CHAIN_ADDRESS
+end if
 ]]
 
 return {

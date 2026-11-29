@@ -88,7 +88,8 @@ local OFFSET_PLAYER_TEAMS = 3
 -- behind them.
 local AOB_RENDER_UNIT_BUTTONS = "8B 44 24 04 50 B9 ? ? ? ? E8 ? ? ? ? 85 C0 75 0B C7 05 ? ? ? ? ? 00 00 00"
 local AOB_UNIT_BUTTON_CLICK = "57 33 FF 39 3D ? ? ? ? ? ? ? ? ? ? 39 3D ? ? ? ? ? ? ? ? ? ? A1 ? ? ? ?"
-local AOB_TOOLBAR_CLICK = "53 33 DB 39 1D ? ? ? ? 0F 85 ? ? ? ? 39 1D ? ? ? ? 0F 85 ? ? ? ? A1 ? ? ? ?"
+-- Found past its first nine bytes, which Custom Projectiles may redirect to its own handler.
+local AOB_TOOLBAR_CLICK = "0F 85 ? ? ? ? 39 1D ? ? ? ? 0F 85 ? ? ? ? A1 ? ? ? ? 8B C8"
 
 -- The game tick counter: mov ecx, [edi+0x998] / mov edx, [ticks] in updateUnits. The mask load
 -- before it is patched by other modules.
@@ -349,6 +350,7 @@ local RENDER_GUARDS = {
 local CLICK_TUNNELER_BRANCH = 0x127           -- je past the tunneler branch
 local CLICK_GUARD = { 0x74, 0x0F }
 local TOOLBAR_HOOK_SIZE = 9                   -- push ebx; xor ebx, ebx; cmp [sync], ebx
+local TOOLBAR_START = -TOOLBAR_HOOK_SIZE
 local TOOLBAR_SYNC_OPERAND = 0x05
 local TOOLBAR_GUARD = { 0x53, 0x33, 0xDB, 0x39, 0x1D }
 
@@ -857,6 +859,18 @@ end
 ---@return number
 local function readAddress(address)
   return readInteger(address) & 0xFFFFFFFF
+end
+
+---The handler another extension redirected this entry to with a jump, or nil. That handler
+---runs the replaced instructions itself; a jump into the game image is not one.
+---@param address number
+---@return number|nil
+local function redirectedTo(address)
+  if readByte(address) & 0xFF ~= 0xE9 then return nil end
+  local target = (address + 5 + readInteger(address + 1)) & 0xFFFFFFFF
+  local imageEnd = 0x400000 + readInteger(0x400000 + readInteger(0x40003C) + 0x50)
+  if target >= 0x400000 and target < imageEnd then return nil end
+  return target
 end
 
 ---The target of the five byte call at this address.
@@ -2201,11 +2215,13 @@ return {
     local render = uiOn and scanOptional(AOB_RENDER_UNIT_BUTTONS, "the unit command buttons") or nil
     local click = uiOn and scanOptional(AOB_UNIT_BUTTON_CLICK, "the unit command button clicks") or nil
     local toolbar = uiOn and scanOptional(AOB_TOOLBAR_CLICK, "the toolbar button handler") or nil
+    if toolbar ~= nil then toolbar = toolbar + TOOLBAR_START end
+    local toolbarChain = toolbar ~= nil and redirectedTo(toolbar) or nil
     if render ~= nil and click ~= nil and toolbar ~= nil
         and guardsHold(render, RENDER_GUARDS, "the unit command buttons")
         and guardsHold(click, { [CLICK_TUNNELER_BRANCH] = CLICK_GUARD },
           "the unit command button clicks")
-        and guardsHold(toolbar, { [0] = TOOLBAR_GUARD }, "the toolbar button handler") then
+        and (toolbarChain or guardsHold(toolbar, { [0] = TOOLBAR_GUARD }, "the toolbar button handler")) then
 
       uiReady = install("The tunneler command buttons", function()
         -- The attack-here slot: step over the branch that turns it into the dig tunnel
@@ -2241,8 +2257,9 @@ return {
           TUNNELERS_ONLY_ADDRESS = callTarget(render + RENDER_TUNNELERS_ONLY_CALL),
           ENGINEER_BUILD_COMMAND = ENGINEER_BUILD_COMMAND,
           TUNNEL_COMMAND = TUNNEL_COMMAND,
-          SYNC_STATUS_ADDRESS = readAddress(toolbar + TOOLBAR_SYNC_OPERAND),
+          SYNC_STATUS_ADDRESS = toolbarChain and 0 or readAddress(toolbar + TOOLBAR_SYNC_OPERAND),
           RETURN_ADDRESS = toolbar + TOOLBAR_HOOK_SIZE,
+          CHAIN_ADDRESS = toolbarChain or 0,
         })
         writeJump(toolbar, press, TOOLBAR_HOOK_SIZE)
       end)
