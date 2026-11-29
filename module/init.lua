@@ -861,16 +861,19 @@ local function readAddress(address)
   return readInteger(address) & 0xFFFFFFFF
 end
 
----The handler another extension redirected this entry to with a jump, or nil. That handler
----runs the replaced instructions itself; a jump into the game image is not one.
+---The handler another extension redirected this entry to, or nil. A jump, or a call as
+---core.hookCode writes it, whose landing finds its hook by the return address; the second
+---result is then that return address. That handler runs the replaced instructions itself;
+---code in the game image is not one.
 ---@param address number
----@return number|nil
+---@return number|nil, number|nil
 local function redirectedTo(address)
-  if readByte(address) & 0xFF ~= 0xE9 then return nil end
+  local opcode = readByte(address) & 0xFF
+  if opcode ~= 0xE9 and opcode ~= 0xE8 then return nil end
   local target = (address + 5 + readInteger(address + 1)) & 0xFFFFFFFF
   local imageEnd = 0x400000 + readInteger(0x400000 + readInteger(0x40003C) + 0x50)
   if target >= 0x400000 and target < imageEnd then return nil end
-  return target
+  return target, opcode == 0xE8 and address + 5 or nil
 end
 
 ---The target of the five byte call at this address.
@@ -2216,7 +2219,8 @@ return {
     local click = uiOn and scanOptional(AOB_UNIT_BUTTON_CLICK, "the unit command button clicks") or nil
     local toolbar = uiOn and scanOptional(AOB_TOOLBAR_CLICK, "the toolbar button handler") or nil
     if toolbar ~= nil then toolbar = toolbar + TOOLBAR_START end
-    local toolbarChain = toolbar ~= nil and redirectedTo(toolbar) or nil
+    local toolbarChain, toolbarChainReturn
+    if toolbar ~= nil then toolbarChain, toolbarChainReturn = redirectedTo(toolbar) end
     if render ~= nil and click ~= nil and toolbar ~= nil
         and guardsHold(render, RENDER_GUARDS, "the unit command buttons")
         and guardsHold(click, { [CLICK_TUNNELER_BRANCH] = CLICK_GUARD },
@@ -2260,6 +2264,7 @@ return {
           SYNC_STATUS_ADDRESS = toolbarChain and 0 or readAddress(toolbar + TOOLBAR_SYNC_OPERAND),
           RETURN_ADDRESS = toolbar + TOOLBAR_HOOK_SIZE,
           CHAIN_ADDRESS = toolbarChain or 0,
+          CHAIN_RETURN_ADDRESS = toolbarChainReturn or 0,
         })
         writeJump(toolbar, press, TOOLBAR_HOOK_SIZE)
       end)

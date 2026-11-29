@@ -3437,6 +3437,9 @@ xor ebx, ebx
 cmp dword [SYNC_STATUS_ADDRESS], ebx
 jmp RETURN_ADDRESS
 else
+if CHAIN_RETURN_ADDRESS <> 0
+push CHAIN_RETURN_ADDRESS
+end if
 jmp CHAIN_ADDRESS
 end if
 ]]
