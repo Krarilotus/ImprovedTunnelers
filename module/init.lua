@@ -469,6 +469,7 @@ ROUTE.refused = 8                             -- targets set aside at a time
 ROUTE.size = ROUTE.pathOffset + ROUTE.pathMax * 4
 -- Where traceAndCommitPathPlan finds no way back and goes on to rebuild the whole map.
 ROUTE.stopwatchFloor = 90000                  -- a tick this long (x1024 cycles, ~25 ms) is worth a line
+ROUTE.stopwatchCap = 0x0FFFFFFF               -- longer ticks count as this long (x1024 cycles, ~90 s)
 ROUTE.travelHook = 0x7E0                      -- je: not at its destination yet
 ROUTE.raids = {
   tribeAob = "56 57 8B 7C 24 10 33 C0 69 FF 90 04 00 00 0F BF 97 ? ? ? ? 8B 0C 85 ? ? ? ? 3B D1",
@@ -670,8 +671,7 @@ C.FOLLOW_FIRST = 0x180            -- the first fortification standing ahead of i
 C.FOLLOW_PICK = 0x184             -- ... and the one it is sent at
 C.REFUSED = 0x188                 -- {tile, until}, the targets set aside
 C.QUIET = 0x1C8                   -- the path being laid is ours: no rebuild if it fails
-C.SW_LAST = 0x1CC                 -- stopwatch: when this tick started (cycles / 1024)
-C.SW_AVERAGE = 0x1D0              -- ... a tick's usual length
+C.SW_AVERAGE = 0x1D0              -- stopwatch: a tick's usual length
 C.SW_TUNNEL = 0x1D4               -- ... spent in UpdateTunneler this tick
 C.SW_QUEUE = 0x1D8                -- ... spent collapsing tunnels from the queue
 C.SW_MAX = 0x1DC                  -- ... the dearest single tunneller update
@@ -732,9 +732,10 @@ C.STRIKE_COUNT = C.JOIN_DISTANCE + 4    -- tunnels whose entrance fell while the
 C.STRIKES = C.STRIKE_COUNT + 4          -- ... {tile, x, y, owner}, struck next tick
 C.OVERLAY_ON = C.STRIKES + ROUTE.strikeMax * 16  -- the tunnel mark is drawn (overlay.lua)
 C.OVERLAY_REBUILD = C.OVERLAY_ON + 4    -- ... and has to be rebuilt: set in the baseline, so every load does
-C.SW_REPORT_TICK = C.OVERLAY_REBUILD + 4  -- stopwatch: the tick a slow tick was last reported
-C.SW_UNREPORTED = C.SW_REPORT_TICK + 4    -- ... and the slow ticks since then without a line
-C.SIZE = C.SW_UNREPORTED + 4
+C.SW_REPORT_TICK = C.OVERLAY_REBUILD + 4  -- stopwatch: the first tick a slow tick may get a line
+C.SW_UNREPORTED = C.SW_REPORT_TICK + 4    -- ... the slow ticks since the last line without one
+C.SW_LAST = C.SW_UNREPORTED + 4           -- ... and when this tick started (cycles, 8 bytes)
+C.SIZE = C.SW_LAST + 8
 
 ---------------------------------------------------------------------------------------
 -- Defaults
@@ -1371,16 +1372,13 @@ return {
         FAMILY_READY_ADDRESS = control + C.FAMILY_READY,
       })
 
-      -- ... and the tick that works through what is queued.
-      local tick = core.allocateAssembly(templates.queue_tick, {
-        STRIKE_COUNT_ADDRESS = control + C.STRIKE_COUNT,
-        STRIKES_ADDRESS = control + C.STRIKES,
-        STRIKE_ADDRESS = strike,
-        DIAGNOSTICS_ADDRESS = control + C.DIAGNOSTICS,
+      -- ... the stopwatch the queue tick calls with diagnostics on ...
+      local slowTick = core.allocateAssembly(templates.slow_tick, {
         REPORT_ADDRESS = report,
         REPORT_PAD_ADDRESS = reportPad,
         SW_FLOOR = ROUTE.stopwatchFloor,
         SW_LAST_ADDRESS = control + C.SW_LAST,
+        SW_CAP = ROUTE.stopwatchCap,
         SW_REPORT_TICK_ADDRESS = control + C.SW_REPORT_TICK,
         SW_UNREPORTED_ADDRESS = control + C.SW_UNREPORTED,
         REPORT_GAP = TICKS_PER_SECOND,
@@ -1389,6 +1387,21 @@ return {
         SW_QUEUE_ADDRESS = control + C.SW_QUEUE,
         SW_MAX_ADDRESS = control + C.SW_MAX,
         SW_COUNT_ADDRESS = control + C.SW_COUNT,
+        SW_TILES_ADDRESS = control + C.SW_TILES,
+        SW_DAMAGE_MAX_ADDRESS = control + C.SW_DAMAGE_MAX,
+        SW_DAMAGE_CALLS_ADDRESS = control + C.SW_DAMAGE_CALLS,
+        SW_DAMAGE_KIND_ADDRESS = control + C.SW_DAMAGE_KIND,
+        TICKS_ADDRESS = ticks,
+      })
+
+      -- ... and the tick that works through what is queued.
+      local tick = core.allocateAssembly(templates.queue_tick, {
+        STRIKE_COUNT_ADDRESS = control + C.STRIKE_COUNT,
+        STRIKES_ADDRESS = control + C.STRIKES,
+        STRIKE_ADDRESS = strike,
+        DIAGNOSTICS_ADDRESS = control + C.DIAGNOSTICS,
+        SW_LAST_ADDRESS = control + C.SW_LAST,
+        SW_QUEUE_ADDRESS = control + C.SW_QUEUE,
         SW_TILES_ADDRESS = control + C.SW_TILES,
         SW_DAMAGE_MAX_ADDRESS = control + C.SW_DAMAGE_MAX,
         SW_DAMAGE_CALLS_ADDRESS = control + C.SW_DAMAGE_CALLS,
@@ -1425,6 +1438,7 @@ return {
         OVERLAY = mark.OVERLAY,
         REBUILD_ADDRESS = mark.REBUILD_ADDRESS,
         OVERLAY_REBUILD_ADDRESS = mark.OVERLAY_REBUILD_ADDRESS,
+        SLOW_TICK_ADDRESS = slowTick,
       })
       writeJump(tickSite + TICK_HOOK, tick, TICK_HOOK_SIZE)
 
