@@ -871,8 +871,8 @@ local function redirectedTo(address)
   local opcode = readByte(address) & 0xFF
   if opcode ~= 0xE9 and opcode ~= 0xE8 then return nil end
   local target = (address + 5 + readInteger(address + 1)) & 0xFFFFFFFF
-  local imageEnd = 0x400000 + readInteger(0x400000 + readInteger(0x40003C) + 0x50)
-  if target >= 0x400000 and target < imageEnd then return nil end
+  local imageFirst, imageLast = ucp.internal.getMainImageRange()
+  if target >= imageFirst and target <= imageLast then return nil end
   return target, opcode == 0xE8 and address + 5 or nil
 end
 
