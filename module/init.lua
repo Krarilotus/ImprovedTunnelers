@@ -732,7 +732,9 @@ C.STRIKE_COUNT = C.JOIN_DISTANCE + 4    -- tunnels whose entrance fell while the
 C.STRIKES = C.STRIKE_COUNT + 4          -- ... {tile, x, y, owner}, struck next tick
 C.OVERLAY_ON = C.STRIKES + ROUTE.strikeMax * 16  -- the tunnel mark is drawn (overlay.lua)
 C.OVERLAY_REBUILD = C.OVERLAY_ON + 4    -- ... and has to be rebuilt: set in the baseline, so every load does
-C.SIZE = C.OVERLAY_REBUILD + 4
+C.SW_REPORT_TICK = C.OVERLAY_REBUILD + 4  -- stopwatch: the tick a slow tick was last reported
+C.SW_UNREPORTED = C.SW_REPORT_TICK + 4    -- ... and the slow ticks since then without a line
+C.SIZE = C.SW_UNREPORTED + 4
 
 ---------------------------------------------------------------------------------------
 -- Defaults
@@ -776,8 +778,9 @@ local REPORT_WORDS = {
   [47] = "a slow tick (a = its length, tile = spent in tunneller updates, flags = spent "
       .. "collapsing tunnels, b = the dearest single tunneller update, c = the dearest "
       .. "single call of the game's damage, d = calls of it, e = what that one hit (a "
-      .. "building type, -1 a wall), f = tunnel tiles the collapse started on, g = the "
-      .. "clock; all times in units of 1024 CPU cycles)",
+      .. "building type, -1 a wall), f = tunnel tiles the collapse started on, g = slow "
+      .. "ticks since the last line that got none; all times in units of 1024 CPU cycles; "
+      .. "at most one line a second)",
   [48] = "an AI tunneller joins a raid troop, as a maceman would (a = the unit, "
       .. "tile = its player)",
   [49] = "an AI wanted a raid tunneller but has no Tunneler's Guild; it recruits its next "
@@ -1378,6 +1381,9 @@ return {
         REPORT_PAD_ADDRESS = reportPad,
         SW_FLOOR = ROUTE.stopwatchFloor,
         SW_LAST_ADDRESS = control + C.SW_LAST,
+        SW_REPORT_TICK_ADDRESS = control + C.SW_REPORT_TICK,
+        SW_UNREPORTED_ADDRESS = control + C.SW_UNREPORTED,
+        REPORT_GAP = TICKS_PER_SECOND,
         SW_AVERAGE_ADDRESS = control + C.SW_AVERAGE,
         SW_TUNNEL_ADDRESS = control + C.SW_TUNNEL,
         SW_QUEUE_ADDRESS = control + C.SW_QUEUE,

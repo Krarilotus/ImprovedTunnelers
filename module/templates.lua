@@ -3005,12 +3005,25 @@ sub ecx, [SW_LAST_ADDRESS]
 cmp dword [SW_LAST_ADDRESS], 0
 mov [SW_LAST_ADDRESS], ebx
 je tick_watch_reset
-mov eax, [SW_AVERAGE_ADDRESS]
-shl eax, 2
-cmp ecx, eax
-jbe tick_watch_average
+mov edx, [SW_AVERAGE_ADDRESS]
+mov eax, ecx
+sub eax, edx
+sar eax, 4
+add [SW_AVERAGE_ADDRESS], eax
+shl edx, 2
+cmp ecx, edx
+jbe tick_watch_reset
 cmp ecx, SW_FLOOR
-jbe tick_watch_average
+jbe tick_watch_reset
+mov eax, [TICKS_ADDRESS]
+mov edx, eax
+sub edx, [SW_REPORT_TICK_ADDRESS]
+cmp edx, REPORT_GAP
+jae tick_watch_report
+add dword [SW_UNREPORTED_ADDRESS], 1
+jmp tick_watch_reset
+tick_watch_report:
+mov [SW_REPORT_TICK_ADDRESS], eax
 mov [REPORT_ADDRESS], ecx
 mov eax, [SW_TUNNEL_ADDRESS]
 mov [REPORT_ADDRESS+4], eax
@@ -3027,16 +3040,12 @@ mov [REPORT_ADDRESS+24], eax
 mov dword [REPORT_ADDRESS+28], 47
 mov eax, [SW_TILES_ADDRESS]
 mov [REPORT_ADDRESS+32], eax
-mov [REPORT_ADDRESS+36], ebx
+mov eax, [SW_UNREPORTED_ADDRESS]
+mov [REPORT_ADDRESS+36], eax
+mov dword [SW_UNREPORTED_ADDRESS], 0
 push ecx
 call REPORT_PAD_ADDRESS
 pop ecx
-jmp tick_watch_reset
-tick_watch_average:
-mov eax, ecx
-sub eax, [SW_AVERAGE_ADDRESS]
-sar eax, 4
-add [SW_AVERAGE_ADDRESS], eax
 tick_watch_reset:
 xor eax, eax
 mov [SW_TUNNEL_ADDRESS], eax
