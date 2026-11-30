@@ -2965,9 +2965,11 @@ ret
 
 -- The stopwatch's look at the tick that begins, called by queue_tick with diagnostics on; it
 -- clobbers eax, ebx, ecx and edx. SW_LAST holds the full 64-bit clock; a tick longer than SW_CAP
--- counts as SW_CAP. A tick over four times the running average and over SW_FLOOR is slow, and
--- the first slow tick from SW_REPORT_TICK on gets a line, which moves SW_REPORT_TICK REPORT_GAP
--- ticks on; the others in between are counted in SW_UNREPORTED.
+-- counts as SW_CAP. The first tick no longer than SW_FLOOR sets the running average, and every
+-- later tick up to sixteen times it moves it a sixteenth of the way; longer ones, a pause, leave
+-- it alone. A tick over four times the running average and over SW_FLOOR is slow, and the first
+-- slow tick from SW_REPORT_TICK on gets a line, which moves SW_REPORT_TICK REPORT_GAP ticks on;
+-- the others in between are counted in SW_UNREPORTED.
 local slow_tick = [[
 rdtsc
 mov ecx, [SW_LAST_ADDRESS]
@@ -2989,10 +2991,22 @@ ja tick_watch_capped
 mov ecx, eax
 tick_watch_capped:
 mov edx, [SW_AVERAGE_ADDRESS]
+test edx, edx
+jnz tick_watch_average
+cmp ecx, SW_FLOOR
+ja tick_watch_judge
+mov [SW_AVERAGE_ADDRESS], ecx
+jmp tick_watch_judge
+tick_watch_average:
+mov eax, ecx
+shr eax, 4
+cmp eax, edx
+ja tick_watch_judge
 mov eax, ecx
 sub eax, edx
 sar eax, 4
 add [SW_AVERAGE_ADDRESS], eax
+tick_watch_judge:
 shl edx, 2
 cmp ecx, edx
 jbe tick_watch_reset
@@ -3190,6 +3204,13 @@ rdtsc
 sub eax, [SW_LAST_ADDRESS]
 sbb edx, [SW_LAST_ADDRESS+4]
 shrd eax, edx, 10
+shr edx, 10
+jnz tick_queue_capped
+cmp eax, SW_CAP
+jbe tick_queue_timed
+tick_queue_capped:
+mov eax, SW_CAP
+tick_queue_timed:
 mov [SW_QUEUE_ADDRESS], eax
 tick_out:
 popad

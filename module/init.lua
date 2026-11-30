@@ -1401,6 +1401,7 @@ return {
         STRIKE_ADDRESS = strike,
         DIAGNOSTICS_ADDRESS = control + C.DIAGNOSTICS,
         SW_LAST_ADDRESS = control + C.SW_LAST,
+        SW_CAP = ROUTE.stopwatchCap,
         SW_QUEUE_ADDRESS = control + C.SW_QUEUE,
         SW_TILES_ADDRESS = control + C.SW_TILES,
         SW_DAMAGE_MAX_ADDRESS = control + C.SW_DAMAGE_MAX,
