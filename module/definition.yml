@@ -2,7 +2,7 @@ name: improved-tunnelers
 display-name: Improved Tunnelers
 type: module
 version: 1.7.16
-author: Monsterfish
+author: Monsterfish & Krarilotus
 meta:
   version: 1.0.0
 game: [SHC==1.41, SHCE==1.41]
