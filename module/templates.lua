@@ -2881,7 +2881,7 @@ ret 4
 local queue_step = [[
 push ebx
 xor ebx, ebx
-cmp dword [RADIUS_ADDRESS], 0
+cmp dword [STEP_RADIUS_ADDRESS], 0
 jl step_finished
 mov edx, [STEP_Y_ADDRESS]
 add edx, [STEP_DY_ADDRESS]
@@ -2946,20 +2946,111 @@ mov ebx, 1
 step_next:
 add dword [STEP_DX_ADDRESS], 1
 mov eax, [STEP_DX_ADDRESS]
-cmp eax, [RADIUS_ADDRESS]
+cmp eax, [STEP_RADIUS_ADDRESS]
 jle step_out
-mov eax, [RADIUS_ADDRESS]
+mov eax, [STEP_RADIUS_ADDRESS]
 neg eax
 mov [STEP_DX_ADDRESS], eax
 add dword [STEP_DY_ADDRESS], 1
 mov eax, [STEP_DY_ADDRESS]
-cmp eax, [RADIUS_ADDRESS]
+cmp eax, [STEP_RADIUS_ADDRESS]
 jle step_out
 step_finished:
 mov dword [STEP_ACTIVE_ADDRESS], 0
 step_out:
 mov eax, ebx
 pop ebx
+ret
+]]
+
+-- The stopwatch's look at the tick that begins, called by queue_tick with diagnostics on; it
+-- clobbers eax, ebx, ecx and edx. SW_LAST holds the full 64-bit clock; a tick longer than SW_CAP
+-- counts as SW_CAP. The first tick no longer than SW_FLOOR sets the running average, and every
+-- later tick up to sixteen times it moves it a sixteenth of the way; longer ones, a pause, leave
+-- it alone. A tick over four times the running average and over SW_FLOOR is slow, and the first
+-- slow tick from SW_REPORT_TICK on gets a line, which moves SW_REPORT_TICK REPORT_GAP ticks on;
+-- the others in between are counted in SW_UNREPORTED.
+local slow_tick = [[
+rdtsc
+mov ecx, [SW_LAST_ADDRESS]
+or ecx, [SW_LAST_ADDRESS+4]
+push edx
+push eax
+sub eax, [SW_LAST_ADDRESS]
+sbb edx, [SW_LAST_ADDRESS+4]
+pop dword [SW_LAST_ADDRESS]
+pop dword [SW_LAST_ADDRESS+4]
+test ecx, ecx
+je tick_watch_reset
+shrd eax, edx, 10
+shr edx, 10
+mov ecx, SW_CAP
+jnz tick_watch_capped
+cmp eax, ecx
+ja tick_watch_capped
+mov ecx, eax
+tick_watch_capped:
+mov edx, [SW_AVERAGE_ADDRESS]
+test edx, edx
+jnz tick_watch_average
+cmp ecx, SW_FLOOR
+ja tick_watch_judge
+mov [SW_AVERAGE_ADDRESS], ecx
+jmp tick_watch_judge
+tick_watch_average:
+mov eax, ecx
+shr eax, 4
+cmp eax, edx
+ja tick_watch_judge
+mov eax, ecx
+sub eax, edx
+sar eax, 4
+add [SW_AVERAGE_ADDRESS], eax
+tick_watch_judge:
+shl edx, 2
+cmp ecx, edx
+jbe tick_watch_reset
+cmp ecx, SW_FLOOR
+jbe tick_watch_reset
+mov eax, [TICKS_ADDRESS]
+cmp eax, [SW_REPORT_TICK_ADDRESS]
+jge tick_watch_report
+add dword [SW_UNREPORTED_ADDRESS], 1
+jmp tick_watch_reset
+tick_watch_report:
+add eax, REPORT_GAP
+mov [SW_REPORT_TICK_ADDRESS], eax
+mov [REPORT_ADDRESS], ecx
+mov eax, [SW_TUNNEL_ADDRESS]
+mov [REPORT_ADDRESS+4], eax
+mov eax, [SW_QUEUE_ADDRESS]
+mov [REPORT_ADDRESS+8], eax
+mov eax, [SW_MAX_ADDRESS]
+mov [REPORT_ADDRESS+12], eax
+mov eax, [SW_DAMAGE_MAX_ADDRESS]
+mov [REPORT_ADDRESS+16], eax
+mov eax, [SW_DAMAGE_CALLS_ADDRESS]
+mov [REPORT_ADDRESS+20], eax
+mov eax, [SW_DAMAGE_KIND_ADDRESS]
+mov [REPORT_ADDRESS+24], eax
+mov dword [REPORT_ADDRESS+28], 47
+mov eax, [SW_TILES_ADDRESS]
+mov [REPORT_ADDRESS+32], eax
+mov eax, [SW_UNREPORTED_ADDRESS]
+mov [REPORT_ADDRESS+36], eax
+mov dword [SW_UNREPORTED_ADDRESS], 0
+push ecx
+call REPORT_PAD_ADDRESS
+pop ecx
+tick_watch_reset:
+xor eax, eax
+mov [SW_TUNNEL_ADDRESS], eax
+mov [SW_QUEUE_ADDRESS], eax
+mov [SW_MAX_ADDRESS], eax
+mov [SW_COUNT_ADDRESS], eax
+mov [SW_DAMAGE_MAX_ADDRESS], eax
+mov [SW_DAMAGE_CALLS_ADDRESS], eax
+mov [SW_TILES_ADDRESS], eax
 ret
 ]]
 
@@ -2997,55 +3088,7 @@ tick_marked:
 end if
 cmp dword [DIAGNOSTICS_ADDRESS], 0
 je tick_unwatched
-rdtsc
-shrd eax, edx, 10
-mov ebx, eax
-mov ecx, eax
-sub ecx, [SW_LAST_ADDRESS]
-cmp dword [SW_LAST_ADDRESS], 0
-mov [SW_LAST_ADDRESS], ebx
-je tick_watch_reset
-mov eax, [SW_AVERAGE_ADDRESS]
-shl eax, 2
-cmp ecx, eax
-jbe tick_watch_average
-cmp ecx, SW_FLOOR
-jbe tick_watch_average
-mov [REPORT_ADDRESS], ecx
-mov eax, [SW_TUNNEL_ADDRESS]
-mov [REPORT_ADDRESS+4], eax
-mov eax, [SW_QUEUE_ADDRESS]
-mov [REPORT_ADDRESS+8], eax
-mov eax, [SW_MAX_ADDRESS]
-mov [REPORT_ADDRESS+12], eax
-mov eax, [SW_DAMAGE_MAX_ADDRESS]
-mov [REPORT_ADDRESS+16], eax
-mov eax, [SW_DAMAGE_CALLS_ADDRESS]
-mov [REPORT_ADDRESS+20], eax
-mov eax, [SW_DAMAGE_KIND_ADDRESS]
-mov [REPORT_ADDRESS+24], eax
-mov dword [REPORT_ADDRESS+28], 47
-mov eax, [SW_TILES_ADDRESS]
-mov [REPORT_ADDRESS+32], eax
-mov [REPORT_ADDRESS+36], ebx
-push ecx
-call REPORT_PAD_ADDRESS
-pop ecx
-jmp tick_watch_reset
-tick_watch_average:
-mov eax, ecx
-sub eax, [SW_AVERAGE_ADDRESS]
-sar eax, 4
-add [SW_AVERAGE_ADDRESS], eax
-tick_watch_reset:
-xor eax, eax
-mov [SW_TUNNEL_ADDRESS], eax
-mov [SW_QUEUE_ADDRESS], eax
-mov [SW_MAX_ADDRESS], eax
-mov [SW_COUNT_ADDRESS], eax
-mov [SW_DAMAGE_MAX_ADDRESS], eax
-mov [SW_DAMAGE_CALLS_ADDRESS], eax
-mov [SW_TILES_ADDRESS], eax
+call SLOW_TICK_ADDRESS
 tick_unwatched:
 mov ecx, [STRIKE_COUNT_ADDRESS]
 test ecx, ecx
@@ -3111,6 +3154,7 @@ mov [STEP_Y_ADDRESS], eax
 mov eax, [ecx+12]
 mov [STEP_FLAGS_ADDRESS], eax
 mov eax, [RADIUS_ADDRESS]
+mov [STEP_RADIUS_ADDRESS], eax
 neg eax
 mov [STEP_DX_ADDRESS], eax
 mov [STEP_DY_ADDRESS], eax
@@ -3157,8 +3201,16 @@ tick_done:
 cmp dword [DIAGNOSTICS_ADDRESS], 0
 je tick_out
 rdtsc
-shrd eax, edx, 10
 sub eax, [SW_LAST_ADDRESS]
+sbb edx, [SW_LAST_ADDRESS+4]
+shrd eax, edx, 10
+shr edx, 10
+jnz tick_queue_capped
+cmp eax, SW_CAP
+jbe tick_queue_timed
+tick_queue_capped:
+mov eax, SW_CAP
+tick_queue_timed:
 mov [SW_QUEUE_ADDRESS], eax
 tick_out:
 popad
@@ -3430,10 +3482,17 @@ test eax, eax
 je click_vanilla
 mov dword [esp+4], TUNNEL_COMMAND
 click_vanilla:
+if CHAIN_ADDRESS = 0
 push ebx
 xor ebx, ebx
 cmp dword [SYNC_STATUS_ADDRESS], ebx
 jmp RETURN_ADDRESS
+else
+if CHAIN_RETURN_ADDRESS <> 0
+push CHAIN_RETURN_ADDRESS
+end if
+jmp CHAIN_ADDRESS
+end if
 ]]
 
 return {
@@ -3473,6 +3532,7 @@ return {
   queue_fill = queue_fill,
   queue_step = queue_step,
   queue_tick = queue_tick,
+  slow_tick = slow_tick,
   find_anchor = find_anchor,
   no_anchor = no_anchor,
   not_a_target = not_a_target,
