@@ -151,6 +151,7 @@ no_hit:
 pop edi
 pop ebp
 pop ebx
+mov edx, [esp+12]
 mov eax, [esp+20]
 push ebx
 jmp RETURN_ADDRESS
