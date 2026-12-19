@@ -956,7 +956,20 @@ return {
     local terrainOn = setting(config, "terrain", "enabled")
     local messageOn = setting(config, "denial", "message")
     local retargetOn = setting(config, "retarget", "enabled")
+    -- How far a tunnel may be dug: the game's own widening search, capped at digging.range.
+    -- Without those five reaches the game's 80 tiles hold everywhere.
     local digRange = setting(config, "digging", "range", 10, 80)
+    local reachSite = digRange ~= VANILLA_RANGE and scanOptional(ROUTE.findTarget, "the tunnel reach") or nil
+    for offset, reach in pairs(reachSite and ROUTE.reaches or {}) do
+      if readByte(reachSite + offset) & 0xFF ~= 0xB9 or readInteger(reachSite + offset + 1) ~= reach then
+        reachSite = nil
+        break
+      end
+    end
+    if digRange ~= VANILLA_RANGE and reachSite == nil then
+      log(ERROR, "The tunnel reach could not be set; tunnels dig as far as the game lets them.")
+      digRange = VANILLA_RANGE
+    end
     ROUTE.digRange = digRange
     local retargetRange = math.min(setting(config, "retarget", "range", 20, 200), digRange)
     local retargetMax = setting(config, "retarget", "max", 1, 30)
@@ -1757,6 +1770,7 @@ return {
             FOLLOW_AT_ADDRESS = control + C.FOLLOW_AT,
             FOLLOW_FIRST_ADDRESS = control + C.FOLLOW_FIRST,
             FOLLOW_PICK_ADDRESS = control + C.FOLLOW_PICK,
+            AIM_RANGE_ADDRESS = control + C.AIM_RANGE,
             LINE_ADDRESS = lines,
             ROUTE_SIZE = ROUTE.size,
             ROUTES_ADDRESS = control + C.ROUTES,
@@ -1827,7 +1841,6 @@ return {
         local aimAtLine = core.allocateAssembly(templates.aim_at_line, {
           AIM_FROM_X_ADDRESS = control + C.AIM_FROM_X,
           AIM_FROM_Y_ADDRESS = control + C.AIM_FROM_Y,
-          RANGE_ADDRESS = control + C.RETARGET_RANGE,
           PIN_SLACK = ROUTE.pinSlack,
           AIM_RANGE_ADDRESS = control + C.AIM_RANGE,
           AIM_PIN_ADDRESS = control + C.AIM_PIN,
@@ -2275,21 +2288,12 @@ return {
       log(ERROR, "Protection from shooters' scans while digging is off. The shooters' enemy scan was not found.")
     end
 
-    -- How far a tunnel may be dug: the game's own widening search, capped at digging.range.
-    local rangeReady = digRange == VANILLA_RANGE
-    local reachSite = (not rangeReady) and scanOptional(ROUTE.findTarget, "the tunnel reach") or nil
     if reachSite ~= nil then
-      rangeReady = install("Tunnel reach", function()
+      install("Tunnel reach", function()
         for offset, reach in pairs(ROUTE.reaches) do
-          if readByte(reachSite + offset) & 0xFF ~= 0xB9 or readInteger(reachSite + offset + 1) ~= reach then
-            error(string.format("the reach at +0x%X is not the game's", offset))
-          end
           stage(reachSite + offset, { 0xB9, table.unpack(core.itob(math.min(reach, digRange))) })
         end
       end)
-    end
-    if not rangeReady then
-      log(ERROR, "The tunnel reach could not be set; tunnels dig as far as the game lets them.")
     end
 
     ---------------------------------------------------------------------------------

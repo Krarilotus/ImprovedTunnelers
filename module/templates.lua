@@ -490,14 +490,14 @@ ret
 ]]
 
 -- One search for a line's own target, from AIM_FROM. A target further away in steps than
--- the search range can never be reached - the search moves a tile at a time, never
+-- the search range (AIM_RANGE, what is left of the tunnel's reach) can never be reached - the search moves a tile at a time, never
 -- diagonally - so it is not searched for at all. Otherwise the search is let spread only
 -- as far as the target's own distance in steps plus PIN_SLACK, room to go round a keep,
 -- rather than to the full range: when the target cannot be reached after all, that is
 -- the difference between a few hundred thousand instructions and well over a million.
 --
 -- In: EBX the line. Out: EAX the tile found, 0 for none; SEARCHED set when a search ran.
--- EAX, ECX and EDX.
+-- AIM_RANGE is kept. EAX, ECX and EDX.
 local aim_at_line = [[
 mov eax, [ebx+4]
 sub eax, [AIM_FROM_X_ADDRESS]
@@ -511,12 +511,13 @@ cdq
 xor eax, edx
 sub eax, edx
 add eax, ecx
-cmp eax, [RANGE_ADDRESS]
+cmp eax, [AIM_RANGE_ADDRESS]
 jg aim_out_of_reach
+push dword [AIM_RANGE_ADDRESS]
 add eax, PIN_SLACK
-cmp eax, [RANGE_ADDRESS]
+cmp eax, [AIM_RANGE_ADDRESS]
 jbe aim_range_set
-mov eax, [RANGE_ADDRESS]
+mov eax, [AIM_RANGE_ADDRESS]
 aim_range_set:
 mov [AIM_RANGE_ADDRESS], eax
 mov eax, [ebx]
@@ -524,8 +525,7 @@ mov [AIM_PIN_ADDRESS], eax
 mov dword [AIM_MODE_ADDRESS], 1
 mov dword [SEARCHED_ADDRESS], 1
 call LINE_SEARCH_ADDRESS
-mov ecx, [RANGE_ADDRESS]
-mov [AIM_RANGE_ADDRESS], ecx
+pop dword [AIM_RANGE_ADDRESS]
 ret
 aim_out_of_reach:
 xor eax, eax
@@ -620,7 +620,8 @@ ret
 -- The search number is the game's own counter at PathFindingState + 4, moved on by one as
 -- every search moves it; near the top of its range the game clears its flag map when the
 -- counter wraps, so there this simply declines and the search does the job instead. It also
--- declines when the tunneller is not on the route or nothing stands on it ahead.
+-- declines when the tunneller is not on the route or nothing stands on it ahead, and when
+-- the fortification is more steps along the route than AIM_RANGE, what is left of the reach.
 --
 -- In: EBX the line, EDI the tile the tunneller stands on. Out: EAX 1 with the game's result
 -- words set to the target, 0 when the search is needed. EAX, ECX and EDX.
@@ -679,6 +680,12 @@ xor eax, eax
 cmp ebp, -1
 je follow_out
 follow_pick:
+mov ecx, ebp
+shl ecx, 4
+mov eax, [esi+ecx+24]
+sub eax, [FOLLOW_AT_ADDRESS]
+cmp eax, [AIM_RANGE_ADDRESS]
+ja follow_decline
 mov edx, [PATH_STATE_ADDRESS+4]
 add edx, 1
 cmp edx, SEARCH_NUMBER_LIMIT
