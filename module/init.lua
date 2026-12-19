@@ -2271,6 +2271,8 @@ return {
         })
         writeJump(hook, skip, ROUTE.enemyScanHookSize)
       end)
+    elseif aimReady then
+      log(ERROR, "Protection from shooters' scans while digging is off. The shooters' enemy scan was not found.")
     end
 
     -- How far a tunnel may be dug: the game's own widening search, capped at digging.range.
