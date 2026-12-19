@@ -48,5 +48,5 @@ cat_attacks_raids: حمله‌ها و یورش‌ها
 cat_siege_digging: تجهیزات محاصره و حفاری
 cat_siege_sapping: محاصره و نقب‌زنی
 cat_unit_controls: کنترل نیروها
-digging_range: 'Tunnel range (tiles)'
-digging_range_tooltip: 'How far a tunnel can be dug at most, for players and AI alike. The game digs up to 80 tiles.'
+digging_range: 'برد تونل (کاشی)'
+digging_range_tooltip: 'حداکثر فاصله‌ای که یک تونل می‌تواند از ورودی خود حفر شود، برای بازیکن و هوش مصنوعی و همچنین هنگام ارسال به هدف جدید. بازی تا ۸۰ کاشی حفر می‌کند.'

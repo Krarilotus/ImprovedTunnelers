@@ -48,5 +48,5 @@ cat_attacks_raids: Saldırılar ve akınlar
 cat_siege_digging: Kuşatma donanımı ve kazı
 cat_siege_sapping: Kuşatma ve lağım
 cat_unit_controls: Birlik kontrolleri
-digging_range: 'Tunnel range (tiles)'
-digging_range_tooltip: 'How far a tunnel can be dug at most, for players and AI alike. The game digs up to 80 tiles.'
+digging_range: 'Tünel menzili (kare)'
+digging_range_tooltip: 'Bir tünelin girişinden en fazla ne kadar uzağa kazılabileceği; oyuncular ve yapay zekâ için ve yeni bir hedefe yönlendirildiğinde de geçerlidir. Oyun en fazla 80 kare kazar.'
