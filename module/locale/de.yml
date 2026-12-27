@@ -50,3 +50,9 @@ cat_siege_sapping: Belagerung und Untergraben
 cat_unit_controls: Truppensteuerung
 digging_range: 'Tunnelreichweite (Felder)'
 digging_range_tooltip: 'Wie weit ein Tunnel höchstens von seinem Eingang gegraben wird, für Spieler und KI, auch wenn er zu einem neuen Ziel weitergeschickt wird. Das Spiel gräbt bis zu 80 Felder.'
+collapse_spare_friendly: 'Tunnel verschonen eigene und verbündete Gebäude'
+collapse_spare_friendly_tooltip: 'Ein Tunnel beschädigt nie Gebäude, Mauern oder Tunneleingänge seines Besitzers oder dessen Verbündeter. Endet er unter ihnen, wird er zu einem feindlichen Ziel weitergeschickt, falls das eingeschaltet ist, sonst stürzt er dort ohne Schaden ein.'
+digging_need_target: 'Nur mit erreichbarem Ziel graben'
+digging_need_target_tooltip: 'Ein Tunneleingang lässt sich nur dort platzieren, wo ein Tunnel innerhalb der Tunnelreichweite eine feindliche Mauer, ein Tor oder einen Turm erreichen kann. Sonst zeigt das Spiel eine Meldung. Gemessen wird der Weg um Flüsse, Gräben und Felsen herum. Ist beim Eintreffen des Tunnelgräbers nichts mehr in Reichweite, bleibt er über der Erde. Gilt für Spieler, die KI gräbt wie bisher.'
+retarget_stop_when_dead: 'Einstürzen, wenn das Ziel stirbt'
+retarget_stop_when_dead_tooltip: 'Braucht „Nach Breschen weiter vorgehen“. Stirbt der Lord, dem ein Tunnel galt, stürzt der Tunnel an seinem Ende ein, als hätte er getroffen, statt zur Burg des nächsten Feindes abzubiegen.'

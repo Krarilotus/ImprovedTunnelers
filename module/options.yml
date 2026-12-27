@@ -55,6 +55,18 @@ options:
   category:
   - '{{balance_changes}}'
   - '{{cat_siege_sapping}}'
+- url: improved-tunnelers.retarget.stop_when_dead
+  name: improved-tunnelers-retarget-stop-when-dead
+  header: '{{retarget_stop_when_dead}}'
+  text: '{{retarget_stop_when_dead_tooltip}}'
+  hasHeader: true
+  display: UCP2Switch
+  contents:
+    type: boolean
+    value: true
+  category:
+  - '{{balance_changes}}'
+  - '{{cat_siege_sapping}}'
 - display: GroupBox
   hasHeader: true
   header: '{{targets_group}}'
@@ -111,6 +123,15 @@ options:
     contents:
       type: boolean
       value: false
+  - url: improved-tunnelers.digging.need_target
+    name: improved-tunnelers-digging-need-target
+    header: '{{digging_need_target}}'
+    text: '{{digging_need_target_tooltip}}'
+    hasHeader: true
+    display: UCP2Switch
+    contents:
+      type: boolean
+      value: true
   - url: improved-tunnelers.digging.range
     name: improved-tunnelers-digging-range
     header: '{{digging_range}}'
@@ -152,6 +173,15 @@ options:
     name: improved-tunnelers-collapse-entrance-lost
     header: '{{collapse_entrance_lost}}'
     text: '{{collapse_entrance_lost_tooltip}}'
+    hasHeader: true
+    display: UCP2Switch
+    contents:
+      type: boolean
+      value: false
+  - url: improved-tunnelers.collapse.spare_friendly
+    name: improved-tunnelers-collapse-spare-friendly
+    header: '{{collapse_spare_friendly}}'
+    text: '{{collapse_spare_friendly_tooltip}}'
     hasHeader: true
     display: UCP2Switch
     contents:

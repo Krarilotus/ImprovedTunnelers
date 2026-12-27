@@ -1291,6 +1291,7 @@ pop ebx
 net_quit:
 jmp GIVE_UP_ADDRESS
 net_laid:
+call NOTE_ADDRESS
 jmp LAID_ADDRESS
 ]]
 
@@ -1731,6 +1732,96 @@ quiet_rebuild:
 jmp RETURN_ADDRESS
 ]]
 
+-- Whether a player's lord lives. In: EAX the player (1-8). Out: NZ while he does. ECX and EDX go.
+local lord_alive = [[
+imul edx, eax, PLAYER_STRIDE
+mov ecx, [edx+LORD_ADDRESS]
+test ecx, ecx
+jle lord_dead
+imul ecx, ecx, 1168
+cmp word [ecx+UNIT_LOGICAL], 2
+jne lord_dead
+mov ecx, [ecx+UNIT_UID]
+cmp ecx, [edx+LORD_UID_ADDRESS]
+jne lord_dead
+test eax, eax
+ret
+lord_dead:
+xor edx, edx
+ret
+]]
+
+-- A path to the target in ALG_RESULT was just laid for the current tunneller: note whose it is,
+-- as {unit uid, player} per unit slot (player 0: nobody's, or his lord was dead already).
+-- Everything is kept.
+local note_target = [[
+pushfd
+pushad
+mov esi, [CURRENT_UNIT_ADDRESS]
+cmp esi, UNIT_SLOTS
+jae note_out
+lea edi, [esi*8+OWNERS_ADDRESS]
+imul esi, esi, 1168
+mov eax, [esi+UNIT_UID]
+mov [edi], eax
+mov dword [edi+4], 0
+mov ecx, [ALG_RESULT_ADDRESS]
+movzx eax, word [ecx*2+BUILDING_TILE_ADDRESS]
+test eax, eax
+je note_wall
+imul eax, eax, BUILDING_STRIDE
+movsx eax, word [eax+BUILDING_OWNER_ADDRESS]
+jmp note_whose
+note_wall:
+test dword [ecx*4+TILE_FLAGS_ADDRESS], WALL_FAMILY
+jz note_out
+movzx eax, byte [ecx+WALL_OWNER_ADDRESS]
+and eax, 7
+add eax, 1
+note_whose:
+cmp eax, 1
+jl note_out
+cmp eax, 8
+jg note_out
+call LORD_ALIVE_ADDRESS
+jz note_out
+mov [edi+4], eax
+note_out:
+popad
+popfd
+ret
+]]
+
+-- What an arrival on empty ground calls: a tunnel dug at a player whose lord has died since falls
+-- in where it is (EAX 0, REDIRECT_HOW 10); any other is sent on (redirect, whose answer comes
+-- back) and its new target noted. A script of its own: redirect fills the assembler's buffer.
+local redirect_gate = [[
+mov ecx, [CURRENT_UNIT_ADDRESS]
+cmp ecx, UNIT_SLOTS
+jae gate_open
+imul eax, ecx, 1168
+mov edx, [eax+UNIT_UID]
+cmp edx, [ecx*8+OWNERS_ADDRESS]
+jne gate_open
+mov [AIM_UNIT_ADDRESS], eax
+mov eax, [ecx*8+OWNERS_ADDRESS+4]
+test eax, eax
+je gate_open
+call LORD_ALIVE_ADDRESS
+jnz gate_open
+call RECORD_OF_ADDRESS
+mov dword [REDIRECT_HOW_ADDRESS], 10
+xor eax, eax
+ret
+gate_open:
+call REDIRECT_ADDRESS
+cmp eax, 1
+jne gate_out
+call NOTE_ADDRESS
+gate_out:
+ret
+]]
+
 -- Sending a tunnel on from where it stands, once it has arrived on empty ground.
 --
 --   1  its line's front (line_front): the line's target while that stands, else the next
@@ -1764,7 +1855,8 @@ jmp RETURN_ADDRESS
 --
 -- REDIRECT_HOW says which way it went (7 along its line's route, 1 its line by a search, 2
 -- the cone, 3 widening), or why not (4 used up, 5 nothing in reach, 6 the path would not
--- lay, 8 the tunnel is as long as a plan can hold, 9 waiting its turn for a search). The
+-- lay, 8 the tunnel is as long as a plan can hold, 9 waiting its turn for a search; 10 comes
+-- from redirect_gate). The
 -- line only moves on once the path to its new target is actually laid. EBX, ESI and EDI
 -- are kept.
 -- A tunnel is never sent on further than DIG_RANGE tiles (the larger of the x and y
@@ -2170,6 +2262,228 @@ ret
 -- a tunneler exactly where it is, in state 3 with nowhere left to go, and the game brings
 -- it straight back here on the next tick. Nothing about it changes in the meantime but the
 -- digging animation's counter.
+-- Whether what stands on a tile belongs to a player or an ally of theirs: a building (another
+-- tunnel's entrance included), a wall or a stair. In: ECX the tile, EDX the player. Out: EAX 1
+-- for friendly, else 0, with the flags set by a test of it. Everything else is kept.
+local friendly_tile = [[
+push edx
+movzx eax, word [ecx*2+BUILDING_TILE_ADDRESS]
+test eax, eax
+je friendly_wall
+imul eax, eax, BUILDING_STRIDE
+movsx eax, word [eax+BUILDING_OWNER_ADDRESS]
+jmp friendly_whose
+friendly_wall:
+test dword [ecx*4+TILE_FLAGS_ADDRESS], WALL_FAMILY
+jz friendly_no
+movzx eax, byte [ecx+WALL_OWNER_ADDRESS]
+and eax, 7
+add eax, 1
+friendly_whose:
+cmp eax, edx
+je friendly_yes
+mov eax, [eax*4+TEAMS_ADDRESS]
+test eax, eax
+je friendly_no
+cmp eax, [edx*4+TEAMS_ADDRESS]
+jne friendly_no
+friendly_yes:
+mov eax, 1
+jmp friendly_out
+friendly_no:
+xor eax, eax
+friendly_out:
+pop edx
+test eax, eax
+ret
+]]
+
+-- The same with the setting off: nothing is ever spared.
+local friendly_never = [[
+xor eax, eax
+ret
+]]
+
+-- The collapse (state 4) under something friendly: its five small hits (frames 60-64) and the
+-- demolition (frame 65, only hooked when collapse_target is not there) are left out, and the
+-- tunnel falls in as it would under empty ground. ESI is the unit's offset, EBX stays zero.
+local spare_target = [[
+mov ecx, [esi+UNIT_TILE]
+movsx edx, word [esi+UNIT_OWNER]
+call FRIEND_ADDRESS
+jnz SPARED_ADDRESS
+if FRAMES = 1
+movsx eax, word [esi+UNIT_OWNER]
+else
+mov eax, [esi+UNIT_TILE]
+end if
+jmp RETURN_ADDRESS
+]]
+
+-- Those small hits also take in the eight tiles around the end of the tunnel, whoever owns
+-- what stands there. The first wraps the tunneller's call of the game's area damage and
+-- notes whose tunnel it is for as long as the call runs (the owner is its fifth argument);
+-- the second sits in that function where it has just worked out the next tile (ESI) and
+-- passes over a friendly one. Every other user of the area damage finds SPARING at zero.
+local spare_area_call = [[
+mov eax, [esp+0x14]
+mov [SPARING_ADDRESS], eax
+pop dword [SPARING_ADDRESS+4]
+call AREA_DAMAGE_ADDRESS
+mov dword [SPARING_ADDRESS], 0
+jmp dword [SPARING_ADDRESS+4]
+]]
+
+local spare_area_tile = [[
+mov edx, [SPARING_ADDRESS]
+test edx, edx
+je area_go_on
+mov ecx, esi
+call FRIEND_ADDRESS
+jnz NEXT_ADDRESS
+area_go_on:
+mov ecx, [ebp+esi*4+TILE_FLAGS_OFFSET]
+jmp RETURN_ADDRESS
+]]
+
+-- A player's tunneller has reached its dig site (state 7) and is about to dig in. The game
+-- digs whether or not there is anything to dig at: the entrance starts the tunneller off when
+-- its animation ends, and one without a target "arrives" at once and falls in on its own
+-- entrance. So the target search is asked first, from the two tiles beside the site the game
+-- searches from (findTunnelTarget), at the full reach. With nothing in reach the site is taken
+-- away the way the game does it at the end of state 8, and the tunneller stays above ground.
+-- AI tunnellers are left alone, their attack counts on the tunnel being dug. ESI the unit's
+-- offset, EBX zero.
+local need_target = [[
+movsx eax, word [esi+UNIT_OWNER]
+cmp dword [eax*4+HUMANS_ADDRESS], -1
+je need_dig
+movsx edi, word [esi+UNIT_WORKPLACE]
+test edi, edi
+jle need_dig
+imul edi, edi, BUILDING_STRIDE
+movsx eax, word [edi+BUILDING_X]
+movsx edx, word [edi+BUILDING_Y]
+sub eax, 1
+call need_search
+jnz need_dig
+movsx eax, word [edi+BUILDING_X]
+movsx edx, word [edi+BUILDING_Y]
+sub edx, 1
+call need_search
+jnz need_dig
+cmp dword [DIAGNOSTICS_ADDRESS], 0
+je need_quiet
+mov eax, [CURRENT_UNIT_ADDRESS]
+mov [REPORT_ADDRESS], eax
+mov eax, [esi+UNIT_TILE]
+mov [REPORT_ADDRESS+4], eax
+mov dword [REPORT_ADDRESS+28], 59
+call REPORT_PAD_ADDRESS
+need_quiet:
+mov dword [NO_RUBBLE_ADDRESS], 1
+movsx eax, word [esi+UNIT_WORKPLACE]
+push eax
+mov ecx, BUILDINGS_ADDRESS
+call DESTROY_ADDRESS
+xor eax, eax
+mov [esi+UNIT_WORKPLACE], ax
+mov [esi+UNIT_BUILD_JOB], eax
+mov [esi+UNIT_FRAME], eax
+mov [esi+UNIT_MOVING], ax
+mov [esi+UNIT_STATE], ax
+jmp TAIL_ADDRESS
+need_dig:
+mov [esi+UNIT_MOVING], bx
+jmp RETURN_ADDRESS
+need_search:
+push edx
+push eax
+push DIG_RANGE
+movsx ecx, word [esi+UNIT_SIEGE_TARGET]
+push ecx
+movsx ecx, word [esi+UNIT_OWNER]
+push ecx
+mov ecx, PATH_STATE_ADDRESS
+call SEARCH_ADDRESS
+mov eax, [ALG_RESULT_ADDRESS]
+test eax, eax
+ret
+]]
+
+-- The build cursor, right after the game has checked the spot under it. For the dig order
+-- (command 66) a spot the game allows is searched from, the way its entrance would be, and
+-- refused with the module's own message when nothing is in reach. The answer is kept for the
+-- tile under the cursor and looked up again every 50 ticks. EAX, ECX and EDX are free.
+local place_target = [[
+mov esi, [COMMAND_ADDRESS]
+cmp esi, 66
+jne place_out
+cmp dword [BLOCKED_ADDRESS], 0
+jne place_out
+mov eax, [PLACE_X_ADDRESS]
+mov ecx, [PLACE_Y_ADDRESS]
+cmp eax, [SEEN_ADDRESS]
+jne place_look
+cmp ecx, [SEEN_ADDRESS+4]
+jne place_look
+mov edx, [TICKS_ADDRESS]
+sub edx, [SEEN_ADDRESS+8]
+cmp edx, 50
+jb place_known
+place_look:
+mov [SEEN_ADDRESS], eax
+mov [SEEN_ADDRESS+4], ecx
+mov edx, [TICKS_ADDRESS]
+mov [SEEN_ADDRESS+8], edx
+mov edx, ecx
+sub eax, 1
+call place_search
+jnz place_store
+mov eax, [PLACE_X_ADDRESS]
+mov edx, [PLACE_Y_ADDRESS]
+sub edx, 1
+call place_search
+place_store:
+mov [SEEN_ADDRESS+12], eax
+place_known:
+cmp dword [SEEN_ADDRESS+12], 0
+jne place_out
+mov dword [BLOCKED_ADDRESS], 1
+mov eax, [SEEN_ADDRESS+16]
+mov [REASON_ADDRESS], eax
+place_out:
+jmp RETURN_ADDRESS
+place_search:
+push edx
+push eax
+push DIG_RANGE
+push 0
+push dword [LOCAL_PLAYER_ADDRESS]
+mov ecx, PATH_STATE_ADDRESS
+call SEARCH_ADDRESS
+mov eax, [ALG_RESULT_ADDRESS]
+test eax, eax
+ret
+]]
+
+-- UpdateTunnel, the entrance, where its digging animation has run out and the tunneller is
+-- sent off. The module lets one tunnel search a tick, so in a crowd the animation can end
+-- before a tunnel's search does, and it would be sent off with nowhere to go. It stays on the
+-- animation's last frame until its path is laid (move status 1) or the search has given up
+-- (counter -1). EAX the entrance's offset, ECX the unit's, EDI zero.
+local await_target = [[
+cmp word [ecx+UNIT_MOVE_STATUS], 1
+je await_over
+cmp dword [eax+COUNTER_ADDRESS], 0
+jl await_over
+sub word [eax+FRAME_ADDRESS], 1
+jmp OUT_ADDRESS
+await_over:
+mov [eax+PLAYING_ADDRESS], di
+jmp RETURN_ADDRESS
+]]
+
 local arrival = [[
 mov eax, [CURRENT_UNIT_ADDRESS]
 imul eax, eax, 1168
@@ -2181,6 +2495,10 @@ mov edx, [ecx*4+TILE_FLAGS_ADDRESS]
 mov [REPORT_ADDRESS+8], edx
 test edx, STOCKPILE
 jnz arrived_on_nothing
+movsx edx, word [eax+UNIT_OWNER]
+call FRIEND_ADDRESS
+jnz arrived_on_nothing
+mov edx, [REPORT_ADDRESS+8]
 test edx, WALL_FAMILY
 jnz arrived_on_something
 movzx edx, word [ecx*2+BUILDING_TILE_ADDRESS]
@@ -2231,8 +2549,6 @@ je arrive_no_line
 mov ecx, [ecx]
 arrive_no_line:
 mov [REPORT_ADDRESS+16], ecx
-cmp dword [REPORT_ADDRESS+28], 46
-jne arrive_redirect_say
 mov ecx, [ALG_RESULT_ADDRESS]
 mov ecx, [ecx*4+TILE_FLAGS_ADDRESS]
 mov [REPORT_ADDRESS+8], ecx
@@ -2514,6 +2830,11 @@ local collapse_target = [[
 mov eax, [CURRENT_UNIT_ADDRESS]
 imul eax, eax, 1168
 mov ecx, [eax+UNIT_TILE]
+movsx edx, word [eax+UNIT_OWNER]
+call FRIEND_ADDRESS
+jnz collapse_taken
+mov eax, [CURRENT_UNIT_ADDRESS]
+imul eax, eax, 1168
 cmp dword [FAMILY_READY_ADDRESS], 0
 jne collapse_damage
 test dword [ecx*4+TILE_FLAGS_ADDRESS], 256
@@ -2578,6 +2899,9 @@ push ebx
 mov ebx, ecx
 mov ecx, [ebx]
 test dword [ecx*4+TILE_FLAGS_ADDRESS], STOCKPILE
+jnz strike_out
+mov edx, [ebx+12]
+call FRIEND_ADDRESS
 jnz strike_out
 movzx eax, word [ecx*2+BUILDING_TILE_ADDRESS]
 test eax, eax
@@ -2942,6 +3266,10 @@ jnz step_next
 mov eax, [SPREAD_DAMAGE_ADDRESS]
 mov [STEP_DAMAGE_ADDRESS], eax
 test dword [ecx*4+TILE_FLAGS_ADDRESS], STOCKPILE
+jnz step_next
+mov edx, [STEP_FLAGS_ADDRESS]
+sar edx, 8
+call FRIEND_ADDRESS
 jnz step_next
 test dword [ecx*4+TILE_FLAGS_ADDRESS], WALL_FAMILY
 jnz step_fortified
@@ -3569,6 +3897,9 @@ return {
   place_aim = place_aim,
   place_net = place_net,
   redirect = redirect,
+  redirect_gate = redirect_gate,
+  lord_alive = lord_alive,
+  note_target = note_target,
   quiet_trace = quiet_trace,
   aim_cone = aim_cone,
   crossing = crossing,
@@ -3579,6 +3910,14 @@ return {
   tunneler_entry = tunneler_entry,
   extend_plan = extend_plan,
   arrival = arrival,
+  friendly_tile = friendly_tile,
+  friendly_never = friendly_never,
+  spare_target = spare_target,
+  need_target = need_target,
+  place_target = place_target,
+  await_target = await_target,
+  spare_area_call = spare_area_call,
+  spare_area_tile = spare_area_tile,
   tunnel_targets = tunnel_targets,
   tunnel_accept = tunnel_accept,
   damage_family = damage_family,

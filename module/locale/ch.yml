@@ -50,3 +50,9 @@ cat_siege_sapping: 攻城与挖掘
 cat_unit_controls: 部队操控
 digging_range: 'Tunnel range (tiles)'
 digging_range_tooltip: 'How far a tunnel can be dug at most, for players and AI alike. The game digs up to 80 tiles.'
+collapse_spare_friendly: 'Tunnels spare friendly buildings'
+collapse_spare_friendly_tooltip: 'A tunnel never damages buildings, walls or tunnel entrances of its owner or their allies. When one ends below them, it is sent on to an enemy target if that is turned on, otherwise it falls in without doing damage there.'
+digging_need_target: 'Dig only with a target in reach'
+digging_need_target_tooltip: 'A tunnel entrance can only be placed where a tunnel can reach an enemy wall, gate or tower within the tunnel range, otherwise the game shows a message. The way is measured round rivers, moats and rocks. If nothing is in reach any more when the tunneler arrives, it stays above ground. Applies to players, the AI digs as before.'
+retarget_stop_when_dead: '目标死亡时坍塌'
+retarget_stop_when_dead_tooltip: '需要启用“打开缺口后继续推进”。若隧道所针对的领主死亡,隧道会在尽头坍塌,而不会转向下一个敌人的城堡。'

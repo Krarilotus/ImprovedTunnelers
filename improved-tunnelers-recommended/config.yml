@@ -20,6 +20,9 @@ config-sparse:
           enabled:
             contents:
               suggested-value: true
+          stop_when_dead:
+            contents:
+              suggested-value: true
         targets:
           towers_and_gates:
             contents:
@@ -34,6 +37,9 @@ config-sparse:
           untargetable:
             contents:
               suggested-value: true
+          need_target:
+            contents:
+              suggested-value: true
           trap_proof:
             contents:
               suggested-value: true
@@ -42,7 +48,7 @@ config-sparse:
               suggested-value: true
           range:
             contents:
-              suggested-value: 32
+              suggested-value: 40
         collapse:
           enabled:
             contents:
@@ -54,6 +60,9 @@ config-sparse:
             contents:
               suggested-value: true
           entrance_lost:
+            contents:
+              suggested-value: true
+          spare_friendly:
             contents:
               suggested-value: true
         ui:
