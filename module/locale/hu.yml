@@ -50,3 +50,9 @@ cat_siege_sapping: Ostrom és aláaknázás
 cat_unit_controls: Egységirányítás
 digging_range: 'Alagút hatótávja (mező)'
 digging_range_tooltip: 'Legfeljebb milyen messzire ásható egy alagút a bejáratától, játékosoknak és az MI-nek egyaránt, akkor is, ha új célpontra küldik tovább. A játék legfeljebb 80 mezőig ás.'
+collapse_spare_friendly: 'Tunnels spare friendly buildings'
+collapse_spare_friendly_tooltip: 'A tunnel never damages buildings, walls or tunnel entrances of its owner or their allies. When one ends below them, it is sent on to an enemy target if that is turned on, otherwise it falls in without doing damage there.'
+digging_need_target: 'Dig only with a target in reach'
+digging_need_target_tooltip: 'A tunnel entrance can only be placed where a tunnel can reach an enemy wall, gate or tower within the tunnel range, otherwise the game shows a message. The way is measured round rivers, moats and rocks. If nothing is in reach any more when the tunneler arrives, it stays above ground. Applies to players, the AI digs as before.'
+retarget_stop_when_dead: 'Beomlás, ha a célpont meghal'
+retarget_stop_when_dead_tooltip: 'A rések utáni folytatást igényli. Ha a megcélzott úr meghal, az alagút a végénél beomlik, és nem fordul a következő ellenséges vár felé.'

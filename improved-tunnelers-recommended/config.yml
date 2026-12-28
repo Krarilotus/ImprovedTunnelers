@@ -20,6 +20,12 @@ config-sparse:
           enabled:
             contents:
               suggested-value: true
+          stop_when_dead:
+            contents:
+              suggested-value: true
+          range:
+            contents:
+              suggested-value: 20
         targets:
           towers_and_gates:
             contents:
@@ -37,25 +43,40 @@ config-sparse:
           trap_proof:
             contents:
               suggested-value: true
-          overlay:
+          need_target:
             contents:
               suggested-value: true
           range:
             contents:
-              suggested-value: 32
+              suggested-value: 40
+          overlay:
+            contents:
+              suggested-value: true
         collapse:
           enabled:
             contents:
               suggested-value: true
-          damage:
-            contents:
-              suggested-value: 2500
           spread:
             contents:
               suggested-value: true
           entrance_lost:
             contents:
               suggested-value: true
+          spare_friendly:
+            contents:
+              suggested-value: true
+          damage:
+            contents:
+              suggested-value: 1000
+          tiles_per_second:
+            contents:
+              suggested-value: 10
+          spread_radius:
+            contents:
+              suggested-value: 3
+          spread_damage:
+            contents:
+              suggested-value: 56
         ui:
           enabled:
             contents:

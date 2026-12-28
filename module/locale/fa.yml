@@ -50,3 +50,9 @@ cat_siege_sapping: محاصره و نقب‌زنی
 cat_unit_controls: کنترل نیروها
 digging_range: 'برد تونل (کاشی)'
 digging_range_tooltip: 'حداکثر فاصله‌ای که یک تونل می‌تواند از ورودی خود حفر شود، برای بازیکن و هوش مصنوعی و همچنین هنگام ارسال به هدف جدید. بازی تا ۸۰ کاشی حفر می‌کند.'
+collapse_spare_friendly: 'Tunnels spare friendly buildings'
+collapse_spare_friendly_tooltip: 'A tunnel never damages buildings, walls or tunnel entrances of its owner or their allies. When one ends below them, it is sent on to an enemy target if that is turned on, otherwise it falls in without doing damage there.'
+digging_need_target: 'Dig only with a target in reach'
+digging_need_target_tooltip: 'A tunnel entrance can only be placed where a tunnel can reach an enemy wall, gate or tower within the tunnel range, otherwise the game shows a message. The way is measured round rivers, moats and rocks. If nothing is in reach any more when the tunneler arrives, it stays above ground. Applies to players, the AI digs as before.'
+retarget_stop_when_dead: 'فروریختن با مرگ هدف'
+retarget_stop_when_dead_tooltip: 'به ادامهٔ کار پس از ایجاد شکاف نیاز دارد. اگر لردی که تونل به سوی او کنده شده بمیرد، تونل در انتهای خود فرو می‌ریزد و به سوی قلعهٔ دشمن بعدی نمی‌پیچد.'

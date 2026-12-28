@@ -505,6 +505,8 @@ ROUTE.watch = {
   buildingLogical = 0xD0,       -- 2 while the building stands
   buildingUnit = 0x110,         -- a tunnel entrance's tunneller
 }
+-- A player's lord, in the same player data: his unit, and that unit's uid.
+ROUTE.lord, ROUTE.lordUid = 0x21F8, 0x21FC
 ROUTE.watch.guards = { [ROUTE.watch.armyOperand - 2] = { 0x01, 0x97 } }
 
 -- A tunnel sent at its line's target searches no further than the target's own distance
@@ -517,6 +519,12 @@ ROUTE.pinSlack = 24
 -- Lua's ceiling of two hundred locals.)
 ROUTE.flagMapOperand = 0x1F8
 ROUTE.wallOwnerOperand = 0x146
+ROUTE.framesHook = 0x849                      -- state 4, frames 60-64: movsx eax, [esi+owner]
+ROUTE.areaCall = 0x870                        -- ... the first, on the 3 x 3 tiles around
+ROUTE.areaInner = 0x20                        -- in what it calls: the call of the real one
+ROUTE.areaTile = 0x72                         -- ... which has the next tile here, in ESI
+ROUTE.areaNext = 0x849                        -- ... and goes on to the one after it here
+ROUTE.framesDone = 0x8AD                      -- ... past both hits
 ROUTE.guards = {
   [0x1F4] = { 0x0F, 0xBF, 0x14, 0x45 },
   [0x143] = { 0x0F, 0xB6, 0x85 },
@@ -542,6 +550,24 @@ ROUTE.findCounterOperand = 0x0D               -- in findTunnelTarget: the entran
 -- through these five constants, so writing them caps how far any tunnel can be dug.
 ROUTE.findTarget = "56 8B 74 24 08 69 F6 2C 03 00 00 8B 86 ? ? ? ? 85 C0 0F 8C ? ? ? ? 7F 07 B9 14 00 00 00"
 ROUTE.reaches = { [0x1B] = 0x14, [0x27] = 0x14, [0x33] = 0x28, [0x3F] = 0x28, [0x54] = 0x50 }
+-- UpdateTunnel, the entrance building, in its state 9 branch, and what is used of it.
+ROUTE.entrance = "66 83 FA 09 74 26 66 89 B8 ? ? ? ? 66 C7 80 ? ? ? ? 01 00 0F BF 88 ? ? ? ? 0F BE 91"
+ROUTE.entranceHook = 0x47                     -- the animation is over: 7 bytes
+ROUTE.entranceFrame = 0x4E                    -- mov [eax + frame], di
+ROUTE.entranceOut = 0xB4                      -- pop edi; ret
+ROUTE.need = { hook = 0x4AD, buildings = 0x61D, noRubble = 0x622, destroy = 0x62C, humans = 0xD1A }
+ROUTE.need.guards = {
+  [ROUTE.need.hook] = { 0x66, 0x89, 0x9E },
+  [ROUTE.need.buildings] = { 0xB9 },
+  [ROUTE.need.noRubble] = { 0xC7, 0x05 },
+  [ROUTE.need.destroy] = { 0xE8 },
+  [ROUTE.need.humans] = { 0x83, 0x3C, 0x8D },
+}
+
+-- The build cursor's own placement check: the arguments, the call, and the reload of the
+-- command after it, which the hook replaces.
+ROUTE.placeCheck = "50 56 52 51 8B 0D ? ? ? ? 51 B9 ? ? ? ? E8 ? ? ? ? 8B 35 ? ? ? ? 8B 3D"
+ROUTE.placeMessage = MESSAGE_ENTRY + 1        -- the refusal's line, beside the breach's own
 ROUTE.digRange = 80                           -- the reach in use (digging.range)
 
 -- acquireShootTarget's scan over the enemy list, the one every ranged unit without an order
@@ -761,11 +787,13 @@ C.SIZE = C.SW_LAST + 8
 local DEFAULTS = {
   denial = { enabled = false, sliderValue = 100, message = false },
   terrain = { enabled = false },
-  retarget = { enabled = false, range = DEFAULT_SEARCH_RANGE, max = 10, join_distance = 15 },
+  retarget = { enabled = false, range = DEFAULT_SEARCH_RANGE, max = 10, join_distance = 15,
+    stop_when_dead = true },
   targets = { towers_and_gates = false, under_buildings = false },
   collapse = { enabled = false, damage = 2500, spread = false, spread_damage = 60, spread_radius = 2,
-    tiles_per_second = 80, entrance_lost = false },
-  digging = { unselectable = false, untargetable = false, trap_proof = false, overlay = false, range = 80 },
+    tiles_per_second = 80, entrance_lost = false, spare_friendly = false },
+  digging = { unselectable = false, untargetable = false, trap_proof = false, overlay = false, range = 80,
+    need_target = true },
   diagnostics = { enabled = false },
   ui = { enabled = false },
   stances = { enabled = false },
@@ -788,7 +816,8 @@ local REPORT_WORDS = {
       .. "b = 7 along its line's route, 1 to its line by a search, 2 towards the campfire, "
       .. "3 widening the way in, c = its line, d = times sent on)",
   [43] = "tunnel arrived on empty ground and collapses there (b = 4 sent on as often as "
-      .. "allowed, 5 nothing in reach, 8 the tunnel is as long as a plan can hold)",
+      .. "allowed, 5 nothing in reach, 8 the tunnel is as long as a plan can hold, 10 its target's lord is dead, e = where "
+      .. "the tunnel ends, g = its length)",
   [46] = "the game would not lay the path; the target is set aside and tunnels here wait a "
       .. "moment (tile = the target, flags = its flags, c = the line, d = tries, "
       .. "e = where the tunnel stands, f = that tile's flags, g = its plan so far)",
@@ -818,6 +847,8 @@ local REPORT_WORDS = {
       .. "target * 65536 + at tunneller, f = search number at target * 65536 + at tunneller, "
       .. "g = current search number * 65536 + 32768 if the climb flag was left set + building "
       .. "on the target)",
+  [59] = "nothing to dig at within the tunnel range; the tunneller stays above ground "
+      .. "(a = the tunneller, tile = where it stands)",
   [57] = "a digging tunneller's entrance is gone or no longer its own (a = the tunneller, "
       .. "b = its state, c = the entrance, d = its state, e = its type, f = its tunneller, "
       .. "g = owner's AI attack state; 8 and 9 = the attack is being called off)",
@@ -998,7 +1029,9 @@ return {
     local overlayOn = setting(config, "digging", "overlay")
     -- The collapse queue carries every feature below that works on a collapsing tunnel. A
     -- tunnel sent on can run 800 tiles, which the game's one-call collapse freezes on.
+    ROUTE.spareOn = setting(config, "collapse", "spare_friendly")
     local collapseWanted = collapseOn or terrainOn or spreadOn or entranceLostOn or overlayOn
+      or ROUTE.spareOn
     local queueWanted = collapseWanted or retargetOn
     -- Where a tunnel goes, and what happens where it arrives.
     local routingOn = denialOn or retargetOn or diagnosticsOn
@@ -1016,7 +1049,8 @@ return {
       pathMax = ROUTE.pathMax, pathOffset = ROUTE.pathOffset,
     }
     if not (queueWanted or routingOn or targetsOn or underOn or unselectableOn or untargetableOn
-        or trapProofOn or uiOn or stancesOn or raidsOn or digRange ~= VANILLA_RANGE) then
+        or trapProofOn or uiOn or stancesOn or raidsOn or digRange ~= VANILLA_RANGE
+        or setting(config, "digging", "need_target")) then
       local attached, reason = pcall(state.attach, self, C, layout)
       if not attached then log(ERROR, "Improved Tunnelers save support is off. " .. tostring(reason)) end
       log(INFO, "improved-tunnelers: every option is off; the game is left unchanged.")
@@ -1027,7 +1061,7 @@ return {
     -- Find the game code
     ---------------------------------------------------------------------------------
 
-    local updateWanted = queueWanted or routingOn or targetsOn or underOn or unselectableOn
+    local updateWanted = setting(config, "digging", "need_target") or queueWanted or routingOn or targetsOn or underOn or unselectableOn
       or untargetableOn or trapProofOn or stancesOn
     local tunneler = updateWanted and scanOptional(AOB_UPDATE_TUNNELER, "the tunneler's update function")
       or nil
@@ -1190,13 +1224,14 @@ return {
 
     local denialReady, retargetReady = false, false
     local collapseReady, targetReady, familyReady = false, false, false
-    local teamSite = (retargetOn or denialOn) and scanOptional(AOB_PLAYER_TEAMS, "the player team table") or nil
+    local teamSite = (retargetOn or denialOn or ROUTE.spareOn) and scanOptional(AOB_PLAYER_TEAMS, "the player team table") or nil
     local enemySite = denialOn and scanOptional(AOB_ENEMY_TOO_CLOSE, "the build denial check") or nil
 
     -- The game's own target search, and the three addresses it works through, all read
     -- out of the function that drives it.
     local finder, search = nil, nil
-    if tunneler ~= nil and (retargetOn or targetsOn or underOn or diagnosticsOn) then
+    if tunneler ~= nil and (retargetOn or targetsOn or underOn or diagnosticsOn
+        or ROUTE.spareOn or setting(config, "digging", "need_target")) then
       finder = callTarget(tunneler + TUNNELER_FIND_TARGET_CALL)
       if guardsHold(finder, FIND_GUARDS, "the tunnel target search") then
         search = callTarget(finder + FIND_SEARCH_CALL)
@@ -1205,6 +1240,22 @@ return {
         end
       end
     end
+
+    -- Whose is it: every place a tunnel does damage asks this first.
+    if ROUTE.spareOn and not (teamSite and search) then
+      ROUTE.spareOn = false
+      log(ERROR, "Tunnels sparing friendly buildings is off. The team table or the tunnel target "
+        .. "search was not found.")
+    end
+    ROUTE.friend = ROUTE.spareOn and core.allocateAssembly(templates.friendly_tile, {
+      BUILDING_TILE_ADDRESS = buildingTiles,
+      BUILDING_STRIDE = SEARCH_STRIDE,
+      BUILDING_OWNER_ADDRESS = (buildingBase + ROUTE.buildingOwner) & 0xFFFFFFFF,
+      TILE_FLAGS_ADDRESS = tileFlags,
+      WALL_FAMILY = WALL_FAMILY_FLAGS,
+      WALL_OWNER_ADDRESS = readAddress(search + ROUTE.wallOwnerOperand),
+      TEAMS_ADDRESS = readAddress(teamSite + OFFSET_PLAYER_TEAMS),
+    }) or core.allocateAssembly(templates.friendly_never, {})
 
     if (keepIds == nil) ~= (campIds == nil) then
       log(INFO, "improved-tunnelers: only one of the keep and the campground was found; "
@@ -1357,6 +1408,7 @@ return {
 
       -- One tile of it: what stands about is shaken.
       local step = core.allocateAssembly(templates.queue_step, {
+        FRIEND_ADDRESS = ROUTE.friend,
         WALL_FAMILY = WALL_FAMILY_FLAGS,
         STOCKPILE = ROUTE.stockpileFlag,
         FORTIFIED_ADDRESS = fortified,
@@ -1388,6 +1440,7 @@ return {
 
       -- A tunnel whose entrance falls while it digs strikes where it stood, next tick.
       local strike = core.allocateAssembly(templates.strike, {
+        FRIEND_ADDRESS = ROUTE.friend,
         STOCKPILE = ROUTE.stockpileFlag,
         WALL_FAMILY = WALL_FAMILY_FLAGS,
         TUNNEL_TYPE = ROUTE.tunnelType,
@@ -1503,10 +1556,64 @@ return {
         writeJump(walk, walkHook, 6)
       end
 
+      -- Something friendly above the end of the tunnel: no hits, no demolition.
+      if ROUTE.spareOn then
+        local function spare(at, bytes, frames, size, spared)
+          if not guardsHold(tunneler, { [at] = bytes }, "the tunnel's collapse") then
+            error("The tunnel's collapse could not be verified.", 0)
+          end
+          writeJump(tunneler + at, core.allocateAssembly(templates.spare_target, {
+            FRIEND_ADDRESS = ROUTE.friend,
+            FRAMES = frames,
+            UNIT_TILE = (unitBase + UNIT_TILE) & 0xFFFFFFFF,
+            UNIT_OWNER = (unitBase + UNIT_OWNER) & 0xFFFFFFFF,
+            SPARED_ADDRESS = tunneler + spared,
+            RETURN_ADDRESS = tunneler + at + size,
+          }), size)
+        end
+        spare(ROUTE.framesHook, { 0x0F, 0xBF, 0x86 }, 1, 7, ROUTE.framesDone)
+        -- ... and of the tiles around it, whatever is friendly.
+        if not guardsHold(tunneler, { [ROUTE.areaCall] = { 0xE8 } }, "the tunnel's area damage") then
+          error("The tunnel's area damage could not be verified.", 0)
+        end
+        local outer = callTarget(tunneler + ROUTE.areaCall)
+        if not guardsHold(outer, { [ROUTE.areaInner] = { 0xE8 } }, "the tunnel's area damage") then
+          error("The tunnel's area damage could not be verified.", 0)
+        end
+        local area = callTarget(outer + ROUTE.areaInner)
+        if not guardsHold(area, {
+          [ROUTE.areaTile - 4] = { 0x8B, 0x74, 0x24, 0x34, 0x8B, 0x8C, 0xB5 },
+          [ROUTE.areaNext] = { 0x8B, 0x44, 0x24, 0x20, 0xBF, 0x01, 0x00, 0x00, 0x00 },
+        }, "the tunnel's area damage") then
+          error("The tunnel's area damage could not be verified.", 0)
+        end
+        local sparing = core.allocate(8, true)
+        local flagsOffset = core.readInteger(area + ROUTE.areaTile + 3)
+        writeJump(area + ROUTE.areaTile, core.allocateAssembly(templates.spare_area_tile, {
+          SPARING_ADDRESS = sparing,
+          FRIEND_ADDRESS = ROUTE.friend,
+          TILE_FLAGS_OFFSET = flagsOffset,
+          NEXT_ADDRESS = area + ROUTE.areaNext,
+          RETURN_ADDRESS = area + ROUTE.areaTile + 7,
+        }), 7)
+        local call = core.allocateAssembly(templates.spare_area_call, {
+          SPARING_ADDRESS = sparing,
+          AREA_DAMAGE_ADDRESS = outer,
+        })
+        local jump = jumpBytes(tunneler + ROUTE.areaCall, call, 5)
+        jump[1] = 0xE8
+        stage(tunneler + ROUTE.areaCall, jump)
+        if not collapseOn then
+          spare(TUNNELER_COLLAPSE_HOOK, { 0x8B, 0x86 }, 0, TUNNELER_COLLAPSE_HOOK_SIZE,
+            TUNNELER_COLLAPSE_DONE)
+        end
+      end
+
       -- ... and what the collapse does to the thing it arrived under, before the tunnel
       -- behind it is queued to fall in. Without it the game demolishes the target.
       if collapseOn then
         local target = core.allocateAssembly(templates.collapse_target, {
+          FRIEND_ADDRESS = ROUTE.friend,
           WALL_FAMILY = WALL_FAMILY_FLAGS,
           RESET_TILE_ADDRESS = callTarget(tunneler + TUNNELER_RESET_TILE_CALL),
           TILE_FLAGS_ADDRESS = tileFlags,
@@ -1891,6 +1998,34 @@ return {
           LINE_SEARCH_ADDRESS = lineSearch,
         })
 
+        -- Whose target each tunnel is dug at, for when that player dies on the way.
+        if not guardsHold(tunneler, ROUTE.watch.guards, "the player data") then
+          error("The player data could not be verified.", 0)
+        end
+        local playerData = (readAddress(tunneler + ROUTE.watch.armyOperand) - ROUTE.watch.armySize) & 0xFFFFFFFF
+        local targetOwners = core.allocate(ROUTE.watch.units * 8, true)
+        local lordAlive = core.allocateAssembly(templates.lord_alive, {
+          PLAYER_STRIDE = PLAYER_STRIDE,
+          LORD_ADDRESS = playerData + ROUTE.lord,
+          LORD_UID_ADDRESS = playerData + ROUTE.lordUid,
+          UNIT_LOGICAL = unitField(UNIT_LOGICAL_STATE),
+          UNIT_UID = unitField(UNIT_UID),
+        })
+        local noteTarget = core.allocateAssembly(templates.note_target, {
+          CURRENT_UNIT_ADDRESS = currentUnit,
+          UNIT_SLOTS = ROUTE.watch.units,
+          OWNERS_ADDRESS = targetOwners,
+          UNIT_UID = unitField(UNIT_UID),
+          ALG_RESULT_ADDRESS = algResult,
+          BUILDING_TILE_ADDRESS = buildingTiles,
+          BUILDING_STRIDE = SEARCH_STRIDE,
+          BUILDING_OWNER_ADDRESS = (buildingBase + ROUTE.buildingOwner) & 0xFFFFFFFF,
+          TILE_FLAGS_ADDRESS = tileFlags,
+          WALL_FAMILY = WALL_FAMILY_FLAGS,
+          WALL_OWNER_ADDRESS = readAddress(search + ROUTE.wallOwnerOperand),
+          LORD_ALIVE_ADDRESS = lordAlive,
+        })
+
         local redirect = core.allocateAssembly(templates.redirect, {
           SEARCHED_ADDRESS = control + C.SEARCHED,
           SEARCH_TICK_ADDRESS = control + C.SEARCH_TICK,
@@ -2019,6 +2154,7 @@ return {
 
         -- ... and the net under it, should a line's path refuse to lay.
         local net = core.allocateAssembly(templates.place_net, {
+          NOTE_ADDRESS = noteTarget,
           OURS_ADDRESS = control + C.OURS,
           QUIET_ADDRESS = control + C.QUIET,
           AIM_RANGE_ADDRESS = control + C.AIM_RANGE,
@@ -2072,7 +2208,19 @@ return {
         })
         writeJump(traceFailed, quiet, ROUTE.traceFailed.hookSize)
         prepareTargets()
-        return redirect
+        if not setting(config, "retarget", "stop_when_dead") then return redirect end
+        return core.allocateAssembly(templates.redirect_gate, {
+          CURRENT_UNIT_ADDRESS = currentUnit,
+          UNIT_SLOTS = ROUTE.watch.units,
+          UNIT_UID = unitField(UNIT_UID),
+          OWNERS_ADDRESS = targetOwners,
+          AIM_UNIT_ADDRESS = control + C.AIM_UNIT,
+          LORD_ALIVE_ADDRESS = lordAlive,
+          RECORD_OF_ADDRESS = recordOf,
+          REDIRECT_HOW_ADDRESS = control + C.REDIRECT_HOW,
+          REDIRECT_ADDRESS = redirect,
+          NOTE_ADDRESS = noteTarget,
+        })
       end)
     end
 
@@ -2088,7 +2236,7 @@ return {
         if not overlayPatches then writeInteger(control + C.OVERLAY_ON, 0) end
       end
       if collapseWanted then
-        if collapseOn or terrainOn or spreadOn or entranceLostOn or overlayPatches then
+        if collapseOn or terrainOn or spreadOn or entranceLostOn or ROUTE.spareOn or overlayPatches then
           collapseReady = publish("Tunnel collapse changes", collapsePatches)
           if not collapseReady then collapsePatches = nil end
         end
@@ -2132,6 +2280,7 @@ return {
     if tunneler and ticks and (denialPatches or routePatches or diagnosticsOn) then
       routingReady = install("Tunnel arrival and routing", function()
         local arrival = core.allocateAssembly(templates.arrival, {
+          FRIEND_ADDRESS = ROUTE.friend,
           FAIL_SPOT_ADDRESS = control + C.FAIL_SPOT,
           FAIL_UNTIL_ADDRESS = control + C.FAIL_UNTIL,
           UNIT_PATH_LENGTH = unitField(UNIT_PATH_LENGTH),
@@ -2286,6 +2435,108 @@ return {
       end)
     elseif aimReady then
       log(ERROR, "Protection from shooters' scans while digging is off. The shooters' enemy scan was not found.")
+    end
+
+    if setting(config, "digging", "need_target") then
+      ROUTE.needReady = install("Digging in only with a target in reach", function()
+        if not (tunneler and unitBase and guardsHold(tunneler, ROUTE.need.guards, "the dig-in")) then
+          error("The dig-in could not be verified.", 0)
+        end
+        if not search then
+          error("The tunnel target search could not be verified.", 0)
+        end
+        local function field(offset) return (unitBase + offset) & 0xFFFFFFFF end
+        writeJump(tunneler + ROUTE.need.hook, core.allocateAssembly(templates.need_target, {
+          UNIT_OWNER = field(UNIT_OWNER),
+          UNIT_WORKPLACE = field(UNIT_WORKPLACE),
+          UNIT_TILE = field(UNIT_TILE),
+          UNIT_STATE = field(UNIT_STATE),
+          UNIT_SIEGE_TARGET = field(UNIT_SIEGE_TARGET),
+          UNIT_BUILD_JOB = field(0xA0),
+          UNIT_FRAME = field(0x2B0),
+          UNIT_MOVING = field(0x2BE),
+          HUMANS_ADDRESS = readAddress(tunneler + ROUTE.need.humans + 3),
+          BUILDING_STRIDE = SEARCH_STRIDE,
+          BUILDING_X = (buildingBase + BUILDING_X) & 0xFFFFFFFF,
+          BUILDING_Y = (buildingBase + BUILDING_Y) & 0xFFFFFFFF,
+          NO_RUBBLE_ADDRESS = readAddress(tunneler + ROUTE.need.noRubble + 2),
+          BUILDINGS_ADDRESS = readAddress(tunneler + ROUTE.need.buildings + 1),
+          DESTROY_ADDRESS = callTarget(tunneler + ROUTE.need.destroy),
+          DIG_RANGE = digRange,
+          PATH_STATE_ADDRESS = readAddress(finder + FIND_PATH_STATE_OPERAND),
+          SEARCH_ADDRESS = search,
+          ALG_RESULT_ADDRESS = readAddress(finder + FIND_RESULT_OPERAND),
+          CURRENT_UNIT_ADDRESS = currentUnit,
+          DIAGNOSTICS_ADDRESS = control + C.DIAGNOSTICS,
+          REPORT_ADDRESS = report,
+          REPORT_PAD_ADDRESS = reportPad,
+          TAIL_ADDRESS = tunneler + TUNNELER_TAIL,
+          RETURN_ADDRESS = tunneler + ROUTE.need.hook + 7,
+        }), 7)
+      end)
+      ROUTE.placeReady = install("Placing a dig site only with a target in reach", function()
+        local site = ticks and search and scanOptional(ROUTE.placeCheck, "the build cursor's check")
+        if not site then error("The build cursor's check could not be verified.", 0) end
+        local map = readAddress(site + 12)
+        local command = readAddress(site + 23)
+        if command ~= map + 0x5548E4 then
+          error("The build cursor's state is not where it was expected.", 0)
+        end
+        -- tile x, tile y, tick and answer of the last look, then the message to show: the
+        -- game's own "too close to the enemy" until the module's line is in.
+        ROUTE.placeSeen = core.allocate(20, true)
+        writeInteger(ROUTE.placeSeen + 16, 0x11)
+        writeJump(site + 21, core.allocateAssembly(templates.place_target, {
+          COMMAND_ADDRESS = command,
+          BLOCKED_ADDRESS = map + 0x554934,
+          REASON_ADDRESS = map + 0x554938,
+          PLACE_X_ADDRESS = map + 0x554928,
+          PLACE_Y_ADDRESS = map + 0x55492C,
+          LOCAL_PLAYER_ADDRESS = readAddress(site + 6),
+          TICKS_ADDRESS = ticks,
+          SEEN_ADDRESS = ROUTE.placeSeen,
+          DIG_RANGE = digRange,
+          PATH_STATE_ADDRESS = readAddress(finder + FIND_PATH_STATE_OPERAND),
+          SEARCH_ADDRESS = search,
+          ALG_RESULT_ADDRESS = readAddress(finder + FIND_RESULT_OPERAND),
+          RETURN_ADDRESS = site + 27,
+        }), 6)
+      end)
+      if ROUTE.placeReady then
+        hooks.registerHookCallback("afterInit", function()
+          if self.control ~= control then return end
+          local ok, done = pcall(function()
+            local texts = modules.textResourceModifier
+            local text = require("messages").outOfReach[texts:GetLanguage():lower()]
+            return text and texts:SetText(MESSAGE_GROUP, ROUTE.placeMessage, text)
+          end)
+          if ok and done then
+            writeInteger(ROUTE.placeSeen + 16, ROUTE.placeMessage)
+          else
+            log(INFO, "improved-tunnelers: the out of reach message could not be installed.")
+          end
+        end)
+      end
+    end
+    if retargetReady then
+      install("Tunnels waiting for their target", function()
+        local site = scanOptional(ROUTE.entrance, "the tunnel entrance's update")
+        if not site or not guardsHold(site, {
+          [ROUTE.entranceHook] = { 0x66, 0x89, 0xB8 },
+          [ROUTE.entranceFrame] = { 0x66, 0x89, 0xB8 },
+          [ROUTE.entranceOut] = { 0x5F, 0xC3 },
+        }, "the tunnel entrance's update") then
+          error("The tunnel entrance's update could not be verified.", 0)
+        end
+        writeJump(site + ROUTE.entranceHook, core.allocateAssembly(templates.await_target, {
+          UNIT_MOVE_STATUS = (unitBase + 0xF6) & 0xFFFFFFFF,
+          COUNTER_ADDRESS = readAddress(finder + ROUTE.findCounterOperand),
+          PLAYING_ADDRESS = readAddress(site + ROUTE.entranceHook + 3),
+          FRAME_ADDRESS = readAddress(site + ROUTE.entranceFrame + 3),
+          OUT_ADDRESS = site + ROUTE.entranceOut,
+          RETURN_ADDRESS = site + ROUTE.entranceHook + 7,
+        }), 7)
+      end)
     end
 
     if reachSite ~= nil then
@@ -2530,6 +2781,9 @@ return {
         or "the game's demolition") .. (spreadOn and string.format(" and %d within %d tiles",
         spreadDamage, spreadRadius) or "") .. string.format(", falling in at %d tiles a second", collapseSpeed)
         .. (entranceLostOn and ", a lost entrance strikes where its tunnel had got to" or "")
+        .. (ROUTE.needReady and ", digging in only with a target in reach" or "")
+        .. (ROUTE.placeReady and ", placing checked too" or "")
+        .. (ROUTE.spareOn and ", friendly buildings and entrances spared" or "")
         or (queueWanted and "unavailable" or "as the game does it"),
       uiOn and (uiReady and "on" or "unavailable") or "off",
       ((aimReady and untargetableOn) and "hidden while digging" or "as the game leaves them")

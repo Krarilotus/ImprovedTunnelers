@@ -50,3 +50,9 @@ cat_siege_sapping: Kuşatma ve lağım
 cat_unit_controls: Birlik kontrolleri
 digging_range: 'Tünel menzili (kare)'
 digging_range_tooltip: 'Bir tünelin girişinden en fazla ne kadar uzağa kazılabileceği; oyuncular ve yapay zekâ için ve yeni bir hedefe yönlendirildiğinde de geçerlidir. Oyun en fazla 80 kare kazar.'
+collapse_spare_friendly: 'Tunnels spare friendly buildings'
+collapse_spare_friendly_tooltip: 'A tunnel never damages buildings, walls or tunnel entrances of its owner or their allies. When one ends below them, it is sent on to an enemy target if that is turned on, otherwise it falls in without doing damage there.'
+digging_need_target: 'Dig only with a target in reach'
+digging_need_target_tooltip: 'A tunnel entrance can only be placed where a tunnel can reach an enemy wall, gate or tower within the tunnel range, otherwise the game shows a message. The way is measured round rivers, moats and rocks. If nothing is in reach any more when the tunneler arrives, it stays above ground. Applies to players, the AI digs as before.'
+retarget_stop_when_dead: 'Hedef ölürse çök'
+retarget_stop_when_dead_tooltip: 'Gedikten sonra devam ayarını gerektirir. Hedef alınan lord ölürse tünel, sonraki düşman kalesine dönmek yerine ucunda çöker.'
