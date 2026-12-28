@@ -793,7 +793,7 @@ local DEFAULTS = {
   collapse = { enabled = false, damage = 2500, spread = false, spread_damage = 60, spread_radius = 2,
     tiles_per_second = 80, entrance_lost = false, spare_friendly = false },
   digging = { unselectable = false, untargetable = false, trap_proof = false, overlay = false, range = 80,
-    need_target = true },
+    need_target = false },
   diagnostics = { enabled = false },
   ui = { enabled = false },
   stances = { enabled = false },

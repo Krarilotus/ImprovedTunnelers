@@ -131,7 +131,7 @@ options:
     display: UCP2Switch
     contents:
       type: boolean
-      value: true
+      value: false
   - url: improved-tunnelers.digging.range
     name: improved-tunnelers-digging-range
     header: '{{digging_range}}'
