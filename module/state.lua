@@ -2,7 +2,7 @@
 -- save hooks, map/save discrimination, required-provider admission and Recorder access.
 local M = {}
 local path, format = 'tunnelers.bin', 'improved-tunnelers-state-1'
-local ownersPath = 'target-owners.bin'   -- {slot, unit uid, player} per tunnel dug at a player
+local ownersPath = 'target-owners.bin'   -- {slot, unit uid, player} per noted tunnel (player 0: nobody's)
 
 -- What a save's tunneler state is checked against. Map Extensions refuses a save whose
 -- fingerprint differs from the one registered here by a single character, so this must
@@ -219,7 +219,7 @@ function M.attach(module, C, layout, capabilities)
     local raw, parts = ownersRaw(), {}
     for slot = 0, slots - 1 do
       local uid, player = string.unpack('<I4I4', raw, slot * 8 + 1)
-      if player ~= 0 then parts[#parts + 1] = string.pack('<I2I4B', slot, uid, player) end
+      if uid ~= 0 or player ~= 0 then parts[#parts + 1] = string.pack('<I2I4B', slot, uid, player) end
     end
     handle:put(ownersPath, table.concat(parts))
   end
@@ -227,7 +227,7 @@ function M.attach(module, C, layout, capabilities)
     local data, size = handle:get(ownersPath), string.packsize('<I2I4B')
     for offset = 1, #data - size + 1, size do
       local slot, uid, player = string.unpack('<I2I4B', data, offset)
-      if slot >= slots or player < 1 or player > 8 then reject('damagedSaveState', 'invalid saved tunnel target') end
+      if slot >= slots or player > 8 then reject('damagedSaveState', 'invalid saved tunnel target') end
       if apply then
         core.writeInteger(owners + slot * 8, uid)
         core.writeInteger(owners + slot * 8 + 4, player)
