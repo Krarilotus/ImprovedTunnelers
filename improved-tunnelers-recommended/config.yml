@@ -48,7 +48,7 @@ config-sparse:
               suggested-value: true
           range:
             contents:
-              suggested-value: 40
+              suggested-value: 80
           overlay:
             contents:
               suggested-value: true
