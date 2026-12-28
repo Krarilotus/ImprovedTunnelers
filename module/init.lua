@@ -1091,7 +1091,7 @@ return {
       unitsState = readAddress(tunneler + TUNNELER_UNITS_STATE_OPERAND)
     end
 
-    local tickSite = (queueWanted or routingOn)
+    local tickSite = (queueWanted or routingOn or setting(config, "digging", "need_target"))
       and scanOptional(AOB_TICK_COUNTER, "the game tick counter")
     local ticks = tickSite and readAddress(tickSite + 8) or nil
     if diagnosticsOn and not (tunneler and ticks) then
@@ -2004,6 +2004,7 @@ return {
         end
         local playerData = (readAddress(tunneler + ROUTE.watch.armyOperand) - ROUTE.watch.armySize) & 0xFFFFFFFF
         local targetOwners = core.allocate(ROUTE.watch.units * 8, true)
+        layout.owners, layout.ownerSlots = targetOwners, ROUTE.watch.units
         local lordAlive = core.allocateAssembly(templates.lord_alive, {
           PLAYER_STRIDE = PLAYER_STRIDE,
           LORD_ADDRESS = playerData + ROUTE.lord,

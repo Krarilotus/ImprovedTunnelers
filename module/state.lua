@@ -2,6 +2,7 @@
 -- save hooks, map/save discrimination, required-provider admission and Recorder access.
 local M = {}
 local path, format = 'tunnelers.bin', 'improved-tunnelers-state-1'
+local ownersPath = 'target-owners.bin'   -- {slot, unit uid, player} per tunnel dug at a player
 
 -- What a save's tunneler state is checked against. Map Extensions refuses a save whose
 -- fingerprint differs from the one registered here by a single character, so this must
@@ -209,6 +210,35 @@ function M.attach(module, C, layout, capabilities)
     log(INFO, 'improved-tunnelers: this save holds no tunneler state; tunnels in it carry '
       .. 'on with fresh state.')
   end
+  -- Whose target each tunnel was dug at (the dead-lord rule), {unit uid, player} per unit slot:
+  -- saved beside the state as its used slots; a save without them has none.
+  local owners, slots = control and layout.owners, layout.ownerSlots or 0
+  local function ownersRaw() return owners and core.readString(owners, slots * 8) or '' end
+  local function putOwners(handle)
+    if not owners then return end
+    local raw, parts = ownersRaw(), {}
+    for slot = 0, slots - 1 do
+      local uid, player = string.unpack('<I4I4', raw, slot * 8 + 1)
+      if player ~= 0 then parts[#parts + 1] = string.pack('<I2I4B', slot, uid, player) end
+    end
+    handle:put(ownersPath, table.concat(parts))
+  end
+  local function savedOwners(handle, apply)
+    local data, size = handle:get(ownersPath), string.packsize('<I2I4B')
+    for offset = 1, #data - size + 1, size do
+      local slot, uid, player = string.unpack('<I2I4B', data, offset)
+      if slot >= slots or player < 1 or player > 8 then reject('damagedSaveState', 'invalid saved tunnel target') end
+      if apply then
+        core.writeInteger(owners + slot * 8, uid)
+        core.writeInteger(owners + slot * 8 + 4, player)
+      end
+    end
+  end
+  local function restoreOwners(handle)
+    if not owners then return end
+    core.setMemory(owners, 0, slots * 8)
+    if handle and handle:exists(ownersPath) then savedOwners(handle, true) end
+  end
   local observed
   local callbacks = {
     isRequired = active,
@@ -216,16 +246,17 @@ function M.attach(module, C, layout, capabilities)
       if not active() then return end
       absent(context and context.kind)
       write(control, baseline)
+      restoreOwners(nil)
       observed = nil
     end,
     serialize = function(_, handle)
-      if active() then handle:put(path, capture()) end
+      if active() then handle:put(path, capture()); putOwners(handle) end
     end,
-    capture = function(_, handle) handle:put(path, capture()) end,
-    integrity = function() return sha.sha256(capture()) end,
+    capture = function(_, handle) handle:put(path, capture()); putOwners(handle) end,
+    integrity = function() return sha.sha256(capture() .. ownersRaw()) end,
     -- Recorder requests a boundary each tick. Copy bounded state there, but hash
     -- only when asked for verification, not in every simulation tick.
-    observeBoundary = function() observed = nil; observed = capture() end,
+    observeBoundary = function() observed = nil; observed = capture() .. ownersRaw() end,
     boundaryIntegrity = function()
       assert(observed, 'No tunneler boundary observed')
       return sha.sha256(observed)
@@ -234,11 +265,13 @@ function M.attach(module, C, layout, capabilities)
       if handle:exists(path) then
         validate(handle:get(path))
       elseif active() then absent(handle.loadKind) end
+      if owners and handle:exists(ownersPath) then savedOwners(handle, false) end
     end,
     deserialize = function(_, handle)
       if not active() then return end
       if handle:exists(path) then restore(handle:get(path))
       else absent(handle.loadKind); write(control, baseline) end
+      restoreOwners(handle)
       observed = nil
     end,
   }
